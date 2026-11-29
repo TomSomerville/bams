@@ -3,6 +3,19 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.27.1 (2026-11-28)
+
+### Fixed
+- **Split out works on a file filed under another film's folder.** A file named like the movie but sitting in another
+  film's folder (for example `Other Film (2026)/Film (2008).mkv`) was taken for a copy, and its movie page offered no
+  **Split out**. The page now says what the folder says, and **Split out** makes it a movie named after the folder.
+
+### Added
+- **Duplicates filter.** Movie and TV library pages have a **Duplicates** chip next to Unidentified (admins), listing
+  the library's titles from Settings → Possible duplicates.
+
+Update the server only: the TV and Android apps aren't affected.
+
 ## 0.27.0 (2026-11-28)
 
 ### Added
