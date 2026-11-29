@@ -472,7 +472,7 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
-### 2026-11-28: Remove a deleted movie (or a show's deleted episodes) from its page
+### 2026-11-28: Remove a deleted movie (or a show's deleted episodes) from its page (release 0.26.0)
 - **What / why:** owner deleted a test movie and wanted it out of BAMS; scans only flag missing files, so it stayed
   listed for good. Movie and show pages now tell admins how many files are missing (`missing_files` in the title's
   details) with a **Remove from BAMS** button (confirm step). `POST /api/items/{id}/remove-missing` re-checks each file
@@ -486,7 +486,7 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
   admins/movies/shows only); full suite 465 passed on Linux, the known `test_encoder_choice_api` deselected; web + TV
   `tsc`, web build. Scratch server: deleted a mock movie's file, rescanned, the note and button showed, Remove took the
   movie out and returned to the library, the other movie stayed; no console errors.
-- **Left open:** not released yet. A movie whose file is gone still shows Play. Music (albums/artists) has no such button.
+- **Left open:** a movie whose file is gone still shows Play. Music (albums/artists) has no such button.
 
 ### 2026-11-28: Holiday lists show every title, not the first 500 (release 0.25.6)
 - **What / why:** owner, after 0.25.5: fix the same cut-off for holidays. The holiday page and the Library page's

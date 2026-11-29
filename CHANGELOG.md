@@ -3,6 +3,16 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.26.0 (2026-11-28)
+
+### Added
+- **Remove a movie you deleted.** When a movie's or show's files are gone from disk, admins see a note on its page with
+  a **Remove from BAMS** button. It removes the movie (or the show's missing episodes) from BAMS. Each file is checked
+  again first: nothing is removed while the library folder can't be reached, and a file that's back stays. Scans still
+  never remove anything by themselves. Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
 ## 0.25.6 (2026-11-28)
 
 ### Fixed
