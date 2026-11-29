@@ -307,7 +307,8 @@ export default function Detail() {
             )}
           </div>
           {admin && <MissingFiles item={item} done={reload} />}
-          {item.kind === "movie" && item.files.length === 1 && <TechInfo f={item.files[0]} />}
+          {item.kind === "movie" && item.files.length === 1 && <TechInfo f={item.files[0]}
+            head={<FileHead f={item.files[0]} admin={admin} done={() => reload()} />} />}
           {item.kind === "movie" && item.files.length > 1 && (
             <div className="tech-files">
               <p className="tech-note">This movie has {item.files.length} files.</p>

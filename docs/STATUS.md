@@ -477,6 +477,14 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
+### 2026-11-28: A movie's page shows its file's name and path (release 0.27.2)
+- **What / why:** owner asked for the file's name and path in a movie's details box. Single-file movies now get the
+  same header as each box of a multi-file movie (`FileHead`: file name, path inside the library folder; Split out
+  only where it applies). Shown to everyone who can open the page (the API already sent the path).
+- **Files:** `web/src/pages/Detail.tsx`.
+- **Verified:** web `tsc` + build; scratch server: a single-file movie showed its name and path above Playback.
+- **Left open:** episodes have no such box.
+
 ### 2026-11-28: Split out a file filed under another film's folder; Duplicates filter (release 0.27.1)
 - **What / why:** owner, after 0.27.0: the missing film was a file *named* like the movie ("Film (2008) WEBDL.mkv")
   inside another film's folder ("Film – Other Name (2026)/"). The file name wins over the folder, so it was read as a
