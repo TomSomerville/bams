@@ -477,6 +477,30 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
+### 2026-11-28: Episodes show their file; Split out a show name from a merged show (release 0.27.3)
+- **What / why:** owner asked for file locations on show pages too, and reported two shows (a series and its sequel
+  series) both shown as the sequel with no way to split them: matching gave both the same TMDB id and folded one into
+  the other (`merge_titles` also put same-numbered episodes' files on one episode). A season's details now give each
+  episode its `file_paths` (`{path, available}`), shown under each episode on the show page. A show's details have
+  `show_names` (`duplicates.show_names`: each show name its files were found under, with a count and an example path);
+  admins see them on the show page (`ShowNames`) with **Split out** on any name while another stays (matching keeps
+  whichever came first, so the "own" name may be either). `POST /api/items/{id}/split {key}` → `duplicates.split_show`:
+  drops that name's `item_keys` rows, gives each of its files a hand identification (title, year, season, episodes,
+  episode title, `apart`, `kept`), the new show is `unmatched` until Fix match; the old show's `title_key` moves to a
+  name it still has. `APART_SQL`/`is_apart` now also see a show's episode files. Typical folder names for the owner's
+  two shows parse apart and score right against TMDB, so how theirs merged is unknown (live server not reachable).
+- **Files:** `server/bams/duplicates.py`, `server/bams/app.py` (`SplitShowIn`, route, `file_paths`, `show_names`),
+  `web/src/pages/Detail.tsx` (`ShowNames`, episode file lines), `web/src/api.ts`, `web/src/styles.css`,
+  `server/tests/test_duplicates.py`.
+- **Verified:** 2 new tests (each episode's file in a season's details for viewers; a show merged by matching splits
+  back, both names offered, a viewer 403, unknown name 409, stays apart across rescans, matching retries and Fix match
+  both ways, nothing on the Unrecognized list); full suite 473 passed on Linux (known `test_encoder_choice_api`
+  deselected); web + TV `tsc`, web build. Scratch server: a
+  merged show listed both names with counts and paths, the episodes showed both files, Split out made the second name
+  its own show with its episodes and left the first with its own.
+- **Left open:** no undo for Split out. Watch progress on episodes that were merged stays on the show that keeps them.
+  The owner's own merged shows still to be checked after updating.
+
 ### 2026-11-28: A movie's page shows its file's name and path (release 0.27.2)
 - **What / why:** owner asked for the file's name and path in a movie's details box. Single-file movies now get the
   same header as each box of a multi-file movie (`FileHead`: file name, path inside the library folder; Split out

@@ -15,6 +15,51 @@ import { useApi } from "../useApi";
 import { MusicDetail } from "./Music";
 import { PlayRandomButton } from "../random";
 
+/** Admins: a show holding episodes found under other show names (a series folded into its sequel series on
+ *  matching), each name with a Split out that makes its episodes a show of their own. */
+function ShowNames({ item }: { item: ItemDetail }) {
+  const { call, to } = useScope();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const names = item.show_names ?? [];
+  if (names.length < 2) return null;
+  const split = (key: string) => {
+    setErr(null);
+    call.post<{ item_id: number }>(`/api/items/${item.id}/split`, { key })
+      .then((r) => navigate(to(`/title/${r.item_id}`))).catch((e) => setErr((e as Error).message));
+  };
+  return (
+    <div className="tech show-names">
+      <div className="tech-file">
+        <strong>Episodes found under {names.length} show names</strong>
+        <span className="muted">They were taken for the same show and shown as one. If one is another show, split it out,
+          then pick its title with Fix match.</span>
+      </div>
+      {names.map((n) => (
+        <div key={n.key} className="tech-file">
+          <div className="tech-file-line">
+            <strong>{n.name}</strong><span className="muted">{n.files} {n.files === 1 ? "file" : "files"}</span>
+            <span className="spacer" />
+            {n.split_ok && asking !== n.key && (
+              <button className="btn ghost small" onClick={() => setAsking(n.key)}>Split out</button>)}
+          </div>
+          <code>{n.example}</code>
+          {asking === n.key && (
+            <div className="missing-confirm">
+              <span>Make <strong>{n.name}</strong> a show of its own? It won't be merged again; pick its TMDB title
+                with Fix match.</span>
+              <button className="btn primary small" onClick={() => split(n.key)}>Split out</button>
+              <button className="btn ghost small" onClick={() => setAsking(null)}>Cancel</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {err && <p className="key-msg bad">{err}</p>}
+    </div>
+  );
+}
+
 /** One of a movie's several files: what its name says, where it is, and (admins) "Split out" when it was found
  *  under another name and folded into this movie on matching. */
 function FileHead({ f, admin, done }: { f: FileInfo; admin: boolean; done: (newId?: number) => void }) {
@@ -204,6 +249,11 @@ function Episodes({ season, picked, onChange, admin }: { season: ItemSummary; pi
                 <div className="ep-meta">{[sxe(e.season_number!, e.episode_number), e.air_date?.slice(0, 4),
                   e.runtime ? `${e.runtime}m` : null].filter(Boolean).join(" · ")}</div>
                 {e.overview && <p>{e.overview}</p>}
+                {e.file_paths?.map((f) => (
+                  <div key={f.path} className="ep-file" title={f.path}>
+                    <code>{f.path}</code>{!f.available && <span className="status-pill warn">missing</span>}
+                  </div>
+                ))}
               </div>
               <span className="ep-time">{[e.air_date?.slice(0, 4), e.runtime ? `${e.runtime}m` : null].filter(Boolean).join(" · ")}</span>
               <ListToggle small item={e} />
@@ -307,6 +357,7 @@ export default function Detail() {
             )}
           </div>
           {admin && <MissingFiles item={item} done={reload} />}
+          {admin && item.kind === "show" && <ShowNames item={item} />}
           {item.kind === "movie" && item.files.length === 1 && <TechInfo f={item.files[0]}
             head={<FileHead f={item.files[0]} admin={admin} done={() => reload()} />} />}
           {item.kind === "movie" && item.files.length > 1 && (

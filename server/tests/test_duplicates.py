@@ -181,3 +181,83 @@ def test_library_duplicates_filter(merged, unguarded):
     viewer = signed_in(c.app, "viewer", admin=False)
     assert viewer.get(f"/api/libraries/{lib_id}/items?duplicates=true").status_code == 403
     assert viewer.get(f"/api/libraries/{lib_id}/items").status_code == 200
+
+
+def test_season_lists_each_episodes_file(env):
+    paths, media, con = env
+    make_tree(media, ["Show Y/Season 1/Show Y - S01E01.mkv", "Show Y/Season 1/Show Y - S01E02.mkv"])
+    lib_id = library.create(con, paths.root, "TV", "show", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    season = con.execute("SELECT id FROM items WHERE kind='season'").fetchone()["id"]
+    c = signed_in(create_app(paths, start_scheduler=False), "viewer", admin=False)
+    eps = c.get(f"/api/items/{season}").json()["children"]
+    assert [e["file_paths"] for e in eps] == [
+        [{"path": "Show Y/Season 1/Show Y - S01E01.mkv", "available": True}],
+        [{"path": "Show Y/Season 1/Show Y - S01E02.mkv", "available": True}]]
+
+
+SHOW_Z = {"id": 20, "name": "Show Z", "original_name": "Show Z", "first_air_date": "1989-04-26", "genres": [],
+          "external_ids": {}}
+
+
+def fake_tv() -> httpx.MockTransport:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "image.tmdb.org":
+            return httpx.Response(200, content=b"\xff\xd8jpeg")
+        if req.url.path == "/3/search/tv":
+            return httpx.Response(200, json={"results": [SHOW_Z]})
+        if req.url.path == "/3/tv/20":
+            return httpx.Response(200, json=SHOW_Z)
+        if req.url.path.startswith("/3/tv/20/season/"):
+            return httpx.Response(200, json={"id": 200, "name": "Season 1", "episodes": [
+                {"id": 2000 + e, "episode_number": e, "name": f"Z {e}"} for e in (1, 2)]})
+        return httpx.Response(404, json={})
+    return httpx.MockTransport(handler)
+
+
+def test_split_a_show_name_out(env):
+    """"Show Z" folded into "Show" (both matched to Show Z on TMDB, so the kept one is titled Show Z): split the
+    "Show Z" episodes out as a show of their own; the rest keeps its TMDB match until Fix match."""
+    paths, media, con = env
+    make_tree(media, [
+        "Show/Season 1/Show - S01E01.mkv", "Show/Season 1/Show - S01E02.mkv",
+        "Show Z/Season 1/Show Z - S01E01.mkv", "Show Z/Season 1/Show Z - S01E02.mkv",
+    ])
+    lib_id = library.create(con, paths.root, "TV", "show", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    t = Tmdb(TOKEN, transport=fake_tv())
+    matcher.match_library(con, t, paths.images, lib_id)
+    [show] = con.execute("SELECT id, title FROM items WHERE kind='show'").fetchall()
+    assert show["title"] == "Show Z"  # merged
+
+    c = signed_in(create_app(paths, start_scheduler=False))
+    names = {n["name"]: n for n in c.get(f"/api/items/{show['id']}").json()["show_names"]}
+    assert set(names) == {"Show", "Show Z"} and names["Show"]["files"] == 2
+    assert names["Show"]["split_ok"] and names["Show Z"]["split_ok"]  # either can go (matching kept the first)
+    assert c.post(f"/api/items/{show['id']}/split", json={"key": "nosuchshow"}).status_code == 409
+    viewer = signed_in(c.app, "viewer", admin=False)
+    assert viewer.post(f"/api/items/{show['id']}/split", json={"key": names["Show"]["key"]}).status_code == 403
+
+    new_id = c.post(f"/api/items/{show['id']}/split", json={"key": names["Show Z"]["key"]}).json()["item_id"]
+
+    def shows():
+        out = {}
+        for s in con.execute("SELECT id, title, match_status FROM items WHERE kind='show'"):
+            eps = con.execute("""SELECT f.rel_path FROM items se JOIN items ep ON ep.parent_id=se.id
+                                 JOIN file_items fi ON fi.item_id=ep.id JOIN files f ON f.id=fi.file_id
+                                 WHERE se.parent_id=? ORDER BY f.rel_path""", (s["id"],)).fetchall()
+            out[s["id"]] = (s["title"], [e[0].split("/")[0] for e in eps])
+        return out
+    assert shows() == {show["id"]: ("Show Z", ["Show", "Show"]), new_id: ("Show Z", ["Show Z", "Show Z"])}
+    assert con.execute("SELECT match_status FROM items WHERE id=?", (new_id,)).fetchone()[0] == "unmatched"
+    assert c.get(f"/api/items/{show['id']}").json()["show_names"] == []
+
+    # rescans, matching with retries, and Fix match to the same TMDB show keep it apart
+    scan_library(con, lib_id, do_probe=False)
+    matcher.match_library(con, t, paths.images, lib_id, retry_unmatched=True)
+    assert set(shows()) == {show["id"], new_id}
+    assert matcher.match_title(con, t, paths.images, new_id, tmdb_id=20, manual=True)
+    assert matcher.match_title(con, t, paths.images, show["id"], tmdb_id=20, manual=True)
+    t.close()
+    assert set(shows()) == {show["id"], new_id}
+    assert not [u for u in c.get("/api/unrecognized").json() if u["library_id"] == lib_id]

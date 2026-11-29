@@ -167,6 +167,8 @@ export type ItemSummary = {
   unwatched?: number;
   /** movies, shows, seasons, episodes: on the signed-in user's watch list (absent: music, or an older server) */
   watchlist?: boolean;
+  /** episodes in a season's details: where the file(s) are */
+  file_paths?: EpisodeFile[];
 };
 
 /** Continue Watching: stopped part-way ("resume") or the next episode of a show ("next"). */
@@ -313,7 +315,12 @@ export type ItemDetail = ItemSummary & {
   opensubtitles?: boolean;
   /** movies/shows: files the last scan didn't find (admins can remove them: POST /api/items/:id/remove-missing) */
   missing_files?: number;
+  /** shows: episodes found under several show names (folded together on matching); admins split one out
+   *  (POST /api/items/:id/split {key}). Empty for a show with one name. */
+  show_names?: { key: string; name: string; files: number; example: string; split_ok: boolean }[];
 };
+/** An episode in its season's details (GET /api/items/:season): where its file(s) are in the library folder */
+export type EpisodeFile = { path: string; available: boolean };
 /** Settings → Possible duplicates (GET /api/duplicates, admins). */
 export type DuplicateGroup = {
   /** names: one title holding files found under different names (folded together on matching) · copies: one movie,

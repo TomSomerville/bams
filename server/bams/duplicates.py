@@ -6,7 +6,7 @@ movie with two files if TMDB took both for the same film. The page then plays on
 This lists such titles, and the other ways one film can be in the library twice, so an admin can look. Nothing here
 touches the media folders.
 
-Splitting a movie's file out gives it a hand identification (`files.manual`) with its own name and `apart: true`:
+Splitting a movie's file out (or a show's episodes found under another show name) gives it a hand identification (`files.manual`) with its own name and `apart: true`:
 the title it gets is never folded into another one, and isn't looked up on TMDB by itself (it got the other film's
 id last time); the admin picks the right one with Fix match.
 """
@@ -20,13 +20,16 @@ from . import identify
 from .db import jload
 from .parse import Parsed, parse_movie, title_key
 
-# a file's own hand identification keeps a split-out title apart (matcher._merge_duplicate)
+# a file's own hand identification keeps a split-out title apart (matcher._merge_duplicate): a movie's file, or a
+# file of one of a show's episodes
 APART_SQL = """EXISTS (SELECT 1 FROM file_items afi JOIN files af ON af.id=afi.file_id
-                       WHERE afi.item_id={col} AND json_extract(af.manual, '$.apart'))"""
+                       WHERE json_extract(af.manual, '$.apart')
+                         AND (afi.item_id={col} OR afi.item_id IN (SELECT ae.id FROM items ae JOIN items asn
+                                                                   ON asn.id=ae.parent_id WHERE asn.parent_id={col})))"""
 
 
 def is_apart(con: sqlite3.Connection, item_id: int) -> bool:
-    return bool(con.execute(f"SELECT {APART_SQL.format(col='?')}", (item_id,)).fetchone()[0])
+    return bool(con.execute(f"SELECT {APART_SQL.format(col='?')}", (item_id, item_id)).fetchone()[0])
 
 
 def file_key(parse: dict | None) -> tuple[str, int]:
@@ -257,3 +260,64 @@ def title_ids(con: sqlite3.Connection) -> set[int]:
         ids.add(g["item_id"])
         ids.update(e["item_id"] for e in g["entries"] if e.get("item_id"))
     return ids
+
+
+def show_names(con: sqlite3.Connection, show_id: int) -> list[dict]:
+    """A show holding episodes found under different show names (folded together on matching): each name with its
+    number of files, an example path, and whether Split out can take it out. [] when there's one name."""
+    sh = con.execute("SELECT title_key FROM items WHERE id=? AND kind='show'", (show_id,)).fetchone()
+    if not sh:
+        return []
+    rows = con.execute("""SELECT f.id, f.rel_path, f.parse FROM items se JOIN items ep ON ep.parent_id=se.id
+                          JOIN file_items fi ON fi.item_id=ep.id JOIN files f ON f.id=fi.file_id
+                          WHERE se.parent_id=? ORDER BY f.rel_path""", (show_id,)).fetchall()
+    names: dict[str, dict] = {}
+    for r in rows:
+        p = jload(r["parse"]) or {}
+        key = show_key(p)
+        n = names.setdefault(key, {"key": key, "name": name_of({**p, "season": None}), "files": 0,
+                                   "example": r["rel_path"]})
+        n["files"] += 1
+    if len(names) < 2:
+        return []
+    for n in names.values():  # any name can go (matching kept whichever came first); the others stay
+        n["split_ok"] = bool(n["key"])
+    return sorted(names.values(), key=lambda n: -n["files"])
+
+
+def show_key(parse: dict | None) -> str:
+    """The key a file's show name gives (`items.get_or_create_title`'s, without the year)."""
+    return file_key({**(parse or {}), "year": None})[0]
+
+
+def split_show(con: sqlite3.Connection, show_id: int, key: str) -> int:
+    """Take the episodes found under one show name out of the show they were merged into, as a show of their own,
+    kept apart like a split movie. Call inside a transaction. Returns the new show's id."""
+    if not any(n["key"] == key and n["split_ok"] for n in show_names(con, show_id)):
+        raise SplitError("The show holds no episodes under that name, or it's the only name it has.")
+    sh = con.execute("SELECT library_id FROM items WHERE id=?", (show_id,)).fetchone()
+    files = con.execute("""SELECT DISTINCT f.id, f.rel_path, f.parse FROM items se JOIN items ep ON ep.parent_id=se.id
+                           JOIN file_items fi ON fi.item_id=ep.id JOIN files f ON f.id=fi.file_id
+                           WHERE se.parent_id=?""", (show_id,)).fetchall()
+    files = [f for f in files if show_key(jload(f["parse"])) == key]
+    # the merge pointed this name at the show: forget that, so the files get a show of their own
+    con.execute("DELETE FROM item_keys WHERE library_id=? AND kind='show' AND title_key=? AND item_id=?",
+                (sh["library_id"], key, show_id))
+    new_id = None
+    for f in files:
+        p = identify.parsed_for(con, f["id"], f["rel_path"], "show")
+        manual = {"title": p.title, "season": p.season, "episodes": p.episodes, "apart": True, "kept": True}
+        if p.year:
+            manual["year"] = p.year
+        if p.episode_title:
+            manual["episode_title"] = p.episode_title
+        targets = identify.store(con, f["id"], manual)
+        if targets:
+            new_id = identify.title_of(con, targets[0])
+    if new_id is None or new_id == show_id:
+        raise SplitError("BAMS couldn't place these episodes in a show of their own.")
+    left = con.execute("SELECT title_key FROM item_keys WHERE item_id=? ORDER BY year LIMIT 1", (show_id,)).fetchone()
+    if left:  # the show is now named by what's left in it
+        con.execute("UPDATE items SET title_key=? WHERE id=? AND title_key=?", (left[0], show_id, key))
+    con.execute("UPDATE items SET match_status='unmatched' WHERE id=? AND match_status='pending'", (new_id,))
+    return new_id

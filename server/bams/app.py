@@ -247,6 +247,11 @@ class IdentifyIn(BaseModel):
     tmdb_id: int | None = Field(None, ge=1)
 
 
+class SplitShowIn(BaseModel):
+    """Which of a show's names to split out (`show_names[].key` in its details)."""
+    key: str = Field(min_length=1, max_length=300)
+
+
 class LinkIn(BaseModel):
     link: str = Field(min_length=1, max_length=500)
     library_id: int
@@ -1749,6 +1754,14 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                  }.get(r["kind"], "episode_number IS NULL, episode_number, title COLLATE NOCASE")  # unnumbered last
         d["children"] = [item_summary(c) for c in con.execute(
             f"{ITEM_SELECT} WHERE parent_id=? ORDER BY {order}", (item_id,))]
+        if r["kind"] == "season":  # where each episode's file is (the show page's episode list)
+            where: dict[int, list[dict]] = {}
+            for f in con.execute("""SELECT fi.item_id, f.rel_path, f.available FROM files f
+                                    JOIN file_items fi ON fi.file_id=f.id JOIN items e ON e.id=fi.item_id
+                                    WHERE e.parent_id=? ORDER BY f.rel_path""", (item_id,)):
+                where.setdefault(f["item_id"], []).append({"path": f["rel_path"], "available": bool(f["available"])})
+            for c in d["children"]:
+                c["file_paths"] = where.get(c["id"], [])
         playable = r["kind"] in watch.PLAYABLE
         mo = music_output(con) if r["kind"] in MUSIC_KINDS else "aac"
         files_sql = """SELECT f.*, lr.path AS root FROM files f JOIN file_items fi ON fi.file_id=f.id
@@ -1768,6 +1781,8 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                 f["split_ok"] = f["id"] in split
                 if f["id"] in split:  # the title it would get: its own name, or its folder's
                     f["split_name"] = duplicates.name_of(split[f["id"]].to_dict())
+        if r["kind"] == "show":  # episodes found under several show names (folded together): admins can split one out
+            d["show_names"] = duplicates.show_names(con, item_id)
         if r["kind"] in ("movie", "show"):  # files the last scan didn't find (admins can remove them on the page)
             d["missing_files"] = len(item_graph.missing_files(con, item_id))
         watch.annotate(con, me["id"], [d, *d["children"], *d["ancestors"]])
@@ -2315,6 +2330,18 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         """Settings → Possible duplicates: titles holding files found under different names (folded together on
         matching), a film or episode with several files, one title in several libraries, same-named titles."""
         return duplicates.report(con)
+
+    @app.post("/api/items/{item_id}/split", dependencies=ADMIN)
+    def split_show(item_id: int, body: SplitShowIn, con=Depends(db)):
+        """Take a show's episodes found under another show name (`show_names[].key` in its details) out as a show of
+        their own: never merged again, picked on TMDB with Fix match. Kept across rescans. → {item_id}."""
+        try:
+            with Tx(con):
+                new_id = duplicates.split_show(con, item_id, body.key)
+        except duplicates.SplitError as e:
+            raise HTTPException(409, str(e)) from None
+        log.info("Split show name %r of item %d out into its own show %d", body.key, item_id, new_id)
+        return {"item_id": new_id}
 
     @app.post("/api/files/{file_id}/split", dependencies=ADMIN)
     def split_file(file_id: int, con=Depends(db)):
