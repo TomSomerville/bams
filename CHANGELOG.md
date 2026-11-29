@@ -3,6 +3,18 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.27.3 (2026-11-28)
+
+### Added
+- **Episodes show their file.** On a show's page each episode lists where its file is in the library (marked when
+  it's missing).
+- **Split out for shows.** When two shows were taken for the same one on TMDB (a series and its sequel series, say)
+  and shown as one, the show's page lists the show names its episodes were found under, for admins. **Split out** on
+  one makes those episodes a show of their own; it stays apart after rescans. Pick its title with **Fix match** (and
+  fix the other one's too if it took the wrong name). Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
 ## 0.27.2 (2026-11-28)
 
 ### Added
