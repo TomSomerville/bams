@@ -34,12 +34,14 @@ function FileHead({ f, admin, done }: { f: FileInfo; admin: boolean; done: (newI
         <span className="spacer" />
         {admin && f.split_ok && !asking && (
           <button className="btn ghost small" onClick={() => setAsking(true)}
-            title="This file was found under another name. Make it a movie of its own.">Split out</button>)}
+            title={`Make it a movie of its own: ${f.split_name ?? f.name}`}>Split out</button>)}
       </div>
       <code>{f.path}</code>
+      {f.split_name && f.split_name !== f.name && (
+        <span className="muted">Its folder says <strong>{f.split_name}</strong>.</span>)}
       {asking && (
         <div className="missing-confirm">
-          <span>Make <strong>{f.name}</strong> a movie of its own? It won't be merged again; pick its TMDB title with
+          <span>Make <strong>{f.split_name ?? f.name}</strong> a movie of its own? It won't be merged again; pick its TMDB title with
             Fix match.</span>
           <button className="btn primary small" onClick={split}>Split out</button>
           <button className="btn ghost small" onClick={() => setAsking(false)}>Cancel</button>

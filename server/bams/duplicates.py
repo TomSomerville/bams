@@ -18,7 +18,7 @@ from collections import defaultdict
 
 from . import identify
 from .db import jload
-from .parse import title_key
+from .parse import Parsed, parse_movie, title_key
 
 # a file's own hand identification keeps a split-out title apart (matcher._merge_duplicate)
 APART_SQL = """EXISTS (SELECT 1 FROM file_items afi JOIN files af ON af.id=afi.file_id
@@ -74,15 +74,21 @@ def report(con: sqlite3.Connection) -> list[dict]:
     for item_id, files in movies.items():
         if _parts(files):
             continue
-        names = {file_key(f["parse"]) for f in files}
+        readings = split_readings(con, item_id)
+        names = len({file_key(f["parse"]) for f in files}) > 1 or bool(readings)
         m = files[0]
+        for f in files:
+            r = readings.get(f["file_id"])
+            f["label"] = name_of(f["parse"])
+            if r and file_key(r.to_dict()) != file_key(f["parse"]):
+                f["label"] += f" · its folder says {name_of(r.to_dict())}"
         out.append({
-            "type": "names" if len(names) > 1 else "copies", "kind": "movie", "library": libs.get(m["library_id"]),
+            "type": "names" if names else "copies", "kind": "movie", "library": libs.get(m["library_id"]),
             "item_id": item_id, "title": m["title"], "year": m["year"],
             "note": ("Files with different names were taken for the same film and shown as one. "
-                     "If one is another film, split it out on the movie's page.") if len(names) > 1
+                     "If one is another film, split it out on the movie's page.") if names
                     else "The same film more than once.",
-            "entries": [{"label": name_of(f["parse"]), "path": f["rel_path"], "file_id": f["file_id"],
+            "entries": [{"label": f["label"], "path": f["rel_path"], "file_id": f["file_id"],
                          "available": bool(f["available"]), "size": f["size"]} for f in files],
         })
 
@@ -176,33 +182,60 @@ class SplitError(ValueError):
     pass
 
 
+def _folder_reading(rel: str) -> Parsed | None:
+    """What a file's folder says it is, read like a file name ("Other Film (2026)/Film (2008).mkv" -> Other Film,
+    2026). None for a file at the top of its library folder."""
+    parts = rel.replace("\\", "/").split("/")
+    if len(parts) < 2:
+        return None
+    return parse_movie(f"{parts[-2]}/{parts[-2]}.mkv")
+
+
+def split_readings(con: sqlite3.Connection, movie_id: int) -> dict[int, Parsed]:
+    """The files of a movie "Split out" can take out, with the title each one would get: its own name when that
+    differs from the movie's, else its folder's when that does ("Other Film (2026)/Film (2008) WEBDL.mkv", a file
+    filed under another film's folder). Empty for a movie with one file or only copies of one name."""
+    m = con.execute("SELECT title_key FROM items WHERE id=? AND kind='movie'", (movie_id,)).fetchone()
+    if not m:
+        return {}
+    files = con.execute("""SELECT f.id, f.rel_path FROM files f JOIN file_items fi ON fi.file_id=f.id
+                           WHERE fi.item_id=?""", (movie_id,)).fetchall()
+    if len(files) < 2:
+        return {}
+    own_year = con.execute("SELECT MIN(year) FROM item_keys WHERE item_id=? AND title_key=?",
+                           (movie_id, m["title_key"])).fetchone()[0]
+    own = (m["title_key"], own_year)
+    out: dict[int, Parsed] = {}
+    for f in files:
+        for p in (identify.parsed_for(con, f["id"], f["rel_path"], "movie"), _folder_reading(f["rel_path"])):
+            k = file_key(p.to_dict()) if p else ("", 0)
+            if k[0] and k != own and not (k[0] == own[0] and not k[1]):  # a yearless name of the movie is the movie
+                out[f["id"]] = p
+                break
+    if len(out) == len(files):
+        return {}  # nothing left that's named like the movie: not a merge BAMS can tell apart
+    return out
+
+
 def split(con: sqlite3.Connection, file_id: int) -> int:
-    """Take one file out of the movie it was merged into, as a title of its own named by the file. Call inside a
-    transaction. Returns the new movie's id. SplitError: nothing to split (with the reason)."""
-    f = con.execute("""SELECT f.id, f.rel_path, f.parse, l.type, fi.item_id FROM files f
+    """Take one file out of the movie it was merged or filed into, as a title of its own (`split_readings` says which
+    name). Call inside a transaction. Returns the new movie's id. SplitError: nothing to split (with the reason)."""
+    f = con.execute("""SELECT f.id, l.type, fi.item_id FROM files f
                        JOIN libraries l ON l.id=f.library_id JOIN file_items fi ON fi.file_id=f.id WHERE f.id=?""",
                     (file_id,)).fetchone()
     if not f:
         raise SplitError("This file isn't part of any title.")
     if f["type"] != "movie":
         raise SplitError("Only a movie's files can be split out.")
-    movie = con.execute("SELECT id, library_id, title_key FROM items WHERE id=? AND kind='movie'",
-                        (f["item_id"],)).fetchone()
-    files = con.execute("""SELECT f.id, f.parse FROM files f JOIN file_items fi ON fi.file_id=f.id
-                           WHERE fi.item_id=?""", (movie["id"],)).fetchall()
-    if len(files) < 2:
+    movie = con.execute("SELECT id, library_id FROM items WHERE id=? AND kind='movie'", (f["item_id"],)).fetchone()
+    if con.execute("SELECT COUNT(*) FROM file_items WHERE item_id=?", (movie["id"],)).fetchone()[0] < 2:
         raise SplitError("This is the movie's only file.")
-    p = identify.parsed_for(con, file_id, f["rel_path"], "movie")
+    p = split_readings(con, movie["id"]).get(file_id)
+    if not p:
+        raise SplitError("This file and its folder are named like the movie itself: it's a copy of this film, "
+                         "not another one.")
     key, year = file_key(p.to_dict())
-    if not key:
-        raise SplitError("BAMS can't read a title from this file's name.")
-    own_year = con.execute("""SELECT MIN(year) FROM item_keys WHERE item_id=? AND title_key=?""",
-                           (movie["id"], movie["title_key"])).fetchone()[0]
-    if (key, year) == (movie["title_key"], own_year):
-        raise SplitError("This file is named like the movie itself. Split out the file with the other name instead.")
-    if all(file_key(jload(o["parse"])) == (key, year) for o in files):
-        raise SplitError("All of this movie's files have the same name: they're copies of one film.")
-    # the merge pointed this name at the movie: forget that, so the file gets a title of its own
+    # a merge pointed this name at the movie: forget that, so the file gets a title of its own
     con.execute("DELETE FROM item_keys WHERE library_id=? AND kind='movie' AND title_key=? AND year=? AND item_id=?",
                 (movie["library_id"], key, year, movie["id"]))
     manual = {"title": p.title, "apart": True, "kept": True}
@@ -217,18 +250,10 @@ def split(con: sqlite3.Connection, file_id: int) -> int:
     return new_id
 
 
-def splittable(con: sqlite3.Connection, movie_id: int) -> set[int]:
-    """The files of a movie that "Split out" can take out: named differently from the movie's own name."""
-    m = con.execute("SELECT title_key FROM items WHERE id=? AND kind='movie'", (movie_id,)).fetchone()
-    if not m:
-        return set()
-    files = con.execute("""SELECT f.id, f.parse, f.manual FROM files f JOIN file_items fi ON fi.file_id=f.id
-                           WHERE fi.item_id=?""", (movie_id,)).fetchall()
-    if len(files) < 2:
-        return set()
-    own_year = con.execute("SELECT MIN(year) FROM item_keys WHERE item_id=? AND title_key=?",
-                           (movie_id, m["title_key"])).fetchone()[0]
-    keys = {f["id"]: file_key(jload(f["parse"])) for f in files}
-    if len(set(keys.values())) < 2:
-        return set()
-    return {fid for fid, k in keys.items() if k[0] and k != (m["title_key"], own_year)}
+def title_ids(con: sqlite3.Connection) -> set[int]:
+    """Every movie/show the Possible duplicates list points at (a library page's Duplicates filter)."""
+    ids: set[int] = set()
+    for g in report(con):
+        ids.add(g["item_id"])
+        ids.update(e["item_id"] for e in g["entries"] if e.get("item_id"))
+    return ids

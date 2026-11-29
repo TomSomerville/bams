@@ -137,3 +137,47 @@ def test_episode_with_two_files(env):
     c = signed_in(create_app(paths, start_scheduler=False))
     [g] = c.get("/api/duplicates").json()
     assert g["type"] == "episode" and g["title"] == "Show X · S01E01" and len(g["entries"]) == 2
+
+
+def test_file_named_like_the_movie_in_another_films_folder(env):
+    """"Other Film (2026)/Film D (2008) WEBDL-1080p.mkv": the file's name says it's the movie, its folder says it's
+    another film. Split out uses the folder's name; the movie's own file and a true copy stay."""
+    paths, media, con = env
+    make_tree(media, [
+        "Film D (2008)/Film D (2008) 1080p.mkv",
+        "Film D - Other Film (2026)/Film D (2008) WEBDL-1080p.mkv",
+        "Old/Film D (2008)/Film D (2008).mkv",
+    ])
+    lib_id = library.create(con, paths.root, "Movies", "movie", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    [movie] = _movies(con)
+    c = signed_in(create_app(paths, start_scheduler=False))
+    [g] = c.get("/api/duplicates").json()
+    assert g["type"] == "names"
+    assert "its folder says Film D - Other Film (2026)" in " ".join(e["label"] for e in g["entries"])
+    files = {f["path"]: f for f in c.get(f"/api/items/{movie['id']}").json()["files"]}
+    other = files["Film D - Other Film (2026)/Film D (2008) WEBDL-1080p.mkv"]
+    assert other["split_ok"] and other["split_name"] == "Film D - Other Film (2026)"
+    for p in ("Film D (2008)/Film D (2008) 1080p.mkv", "Old/Film D (2008)/Film D (2008).mkv"):
+        assert not files[p]["split_ok"]
+        assert c.post(f"/api/files/{files[p]['id']}/split").status_code == 409
+
+    new_id = c.post(f"/api/files/{other['id']}/split").json()["item_id"]
+    scan_library(con, lib_id, do_probe=False)
+    titles = {m["id"]: (m["title"], m["year"]) for m in _movies(con)}
+    assert titles == {movie["id"]: ("Film D", 2008), new_id: ("Film D - Other Film", 2026)}
+    assert len(c.get(f"/api/items/{movie['id']}").json()["files"]) == 2
+
+
+def test_library_duplicates_filter(merged, unguarded):
+    paths, media, con, lib_id = merged
+    with unguarded:
+        make_tree(media, ["Film E (2010)/Film E (2010).mkv"])  # not a duplicate
+    scan_library(con, lib_id, do_probe=False)
+    c = signed_in(create_app(paths, start_scheduler=False))
+    [movie] = [m for m in _movies(con) if m["title"] == "Film A"]
+    assert [i["id"] for i in c.get(f"/api/libraries/{lib_id}/items?duplicates=true").json()] == [movie["id"]]
+    assert len(c.get(f"/api/libraries/{lib_id}/items").json()) == 2
+    viewer = signed_in(c.app, "viewer", admin=False)
+    assert viewer.get(f"/api/libraries/{lib_id}/items?duplicates=true").status_code == 403
+    assert viewer.get(f"/api/libraries/{lib_id}/items").status_code == 200

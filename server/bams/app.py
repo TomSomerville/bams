@@ -1497,10 +1497,11 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
     @app.get("/api/libraries/{lib_id}/items")
     def library_items(lib_id: int, sort: str = "title", kind: str | None = None, match_status: str | None = None,
                       q: str | None = None, genre: str | None = None, limit: int | None = Query(None, ge=1), offset: int = 0,
-                      con=Depends(db), me=Depends(current_user)):
+                      duplicates_only: bool = Query(False, alias="duplicates"), con=Depends(db), me=Depends(current_user)):
         """Top-level items of a library: shows, movies, or (music, `kind=artist|album|track`) artists by default.
         `genre`: a music library's artists with a track in that genre. Without `limit`, every one: the web Library page
-        asks without one, and a default of 500 cut a big Movies library off partway through the alphabet."""
+        asks without one, and a default of 500 cut a big Movies library off partway through the alphabet.
+        `duplicates=true` (admins): only titles in Settings → Possible duplicates."""
         lib = library.get(con, lib_id)
         allowed = _LIB_KINDS[lib["type"]]
         if kind is not None and kind not in allowed:
@@ -1513,6 +1514,12 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         if q:
             where.append("title LIKE ?")
             args.append(f"%{q}%")
+        if duplicates_only:  # admins' Duplicates filter: this library's titles in Settings → Possible duplicates
+            if not me["is_admin"]:
+                raise HTTPException(403, "admins only")
+            ids = sorted(duplicates.title_ids(con))
+            where.append(f"id IN ({','.join('?' * len(ids)) or 'NULL'})")
+            args += ids
         if genre:
             if args[1] != "artist":
                 raise HTTPException(400, "only artists can be listed by genre")
@@ -1755,10 +1762,12 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                 f["subtitles"] = opensubtitles.listing(con, f["id"], f["subtitles"])  # + downloaded, without copies
             d["opensubtitles"] = opensubtitles.api_key(con) is not None  # the player offers "Check OpenSubtitles"
         if r["kind"] == "movie" and len(rows) > 1:  # several files: what each one's name says, which can be split out
-            split_ok = duplicates.splittable(con, item_id)
+            split = duplicates.split_readings(con, item_id)
             for f, row in zip(d["files"], rows):
                 f["name"] = duplicates.name_of(jload(row["parse"]))
-                f["split_ok"] = f["id"] in split_ok
+                f["split_ok"] = f["id"] in split
+                if f["id"] in split:  # the title it would get: its own name, or its folder's
+                    f["split_name"] = duplicates.name_of(split[f["id"]].to_dict())
         if r["kind"] in ("movie", "show"):  # files the last scan didn't find (admins can remove them on the page)
             d["missing_files"] = len(item_graph.missing_files(con, item_id))
         watch.annotate(con, me["id"], [d, *d["children"], *d["ancestors"]])

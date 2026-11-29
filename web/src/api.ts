@@ -260,6 +260,8 @@ export type FileInfo = {
   name?: string;
   /** movies with several files: this one was named differently and can be split out (POST /api/files/:id/split) */
   split_ok?: boolean;
+  /** with split_ok: the title it would get (its own name, or its folder's when the file is named like the movie) */
+  split_name?: string;
   playback: {
     method: PlayMethod;
     /** "file": original bytes, seek with Range. "remux": video copied + audio converted to AAC; seek with ?t=.

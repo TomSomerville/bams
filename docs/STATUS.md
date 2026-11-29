@@ -477,6 +477,26 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
+### 2026-11-28: Split out a file filed under another film's folder; Duplicates filter (release 0.27.1)
+- **What / why:** owner, after 0.27.0: the missing film was a file *named* like the movie ("Film (2008) WEBDL.mkv")
+  inside another film's folder ("Film – Other Name (2026)/"). The file name wins over the folder, so it was read as a
+  copy and 0.27.0 offered no Split out. Now `duplicates.split_readings` gives each file the title Split out would use:
+  its own name if it differs from the movie's, else its folder's (`_folder_reading`) if that does; a yearless name of
+  the movie counts as the movie. The page shows "Its folder says …" and the confirm names that title (`split_name`);
+  Possible duplicates lists such a movie as `names` with "its folder says …". True copies (same file and folder names)
+  still can't be split. Owner also asked for a **Duplicates** filter chip on movie/TV library pages, like Unidentified
+  (admins): `GET /api/libraries/{id}/items?duplicates=true` → the library's titles in Possible duplicates
+  (`duplicates.title_ids`; 403 for viewers).
+- **Files:** `server/bams/duplicates.py`, `server/bams/app.py`, `web/src/pages/Detail.tsx`, `web/src/pages/Library.tsx`,
+  `web/src/api.ts`, `server/tests/test_duplicates.py`.
+- **Verified:** new test with the owner's layout (made-up names): report, `split_name`, the own file and a true copy
+  refuse (409), the split title keeps the folder's name after a rescan; the library filter (only the duplicate, viewers
+  403); full suite 470 passed on Linux (known
+  `test_encoder_choice_api` deselected); web `tsc` + build. Scratch server with that layout: "Its folder says" line and
+  Split out on the right file, the new movie opened with its one file; the Duplicates chip listed the merged movie.
+- **Left open:** Split out has no undo button (Unrecognized list doesn't show kept files). Play still plays the first
+  file of a movie with several.
+
 ### 2026-11-28: Possible duplicates, every file of a movie on its page, Split out (release 0.27.0)
 - **What / why:** owner suspected same-named files get merged; a second film ("Film – Other Name (2026)") didn't show
   up anywhere. The parser keeps such names apart, but matching folds two titles with the same TMDB id into one
