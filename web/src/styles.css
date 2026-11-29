@@ -134,6 +134,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .hero-title { font-size: clamp(36px, 5vw, 64px); font-weight: 800; line-height: 1.02; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.5); }
 .hero-overview { margin: 0; line-height: 1.55; color: #d4d8e0; font-size: 16px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.missing-files { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 0; }
+.missing-files .key-msg { margin: 0; }
+.missing-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .hero-dots { position: absolute; right: var(--gutter); bottom: 18%; display: flex; gap: 8px; }
 .hero-dots button { width: 28px; height: 4px; border-radius: 2px; border: 0; background: rgba(255, 255, 255, 0.3); cursor: pointer; padding: 0; }
 .hero-dots button.on { background: var(--text); }

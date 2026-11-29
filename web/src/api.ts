@@ -305,7 +305,10 @@ export type ItemDetail = ItemSummary & {
   next_id?: number | null;
   /** movies/episodes: the player may offer "Check OpenSubtitles" (this server has an OpenSubtitles API key) */
   opensubtitles?: boolean;
+  /** movies/shows: files the last scan didn't find (admins can remove them: POST /api/items/:id/remove-missing) */
+  missing_files?: number;
 };
+export type RemoveMissingResult = { removed: number; kept: number; title_removed: boolean };
 
 /** What a file is, entered by hand (PUT /api/files/:id/identify). No episodes = an extra in that season. */
 export type Identification = {

@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import auth, fsbrowse, hls, identify, library, matcher, music_match, probe, readonly, stream, subtitles, watch
 from . import devices, holidays, music, netflow, opensubtitles, security, updates, user_playlists
+from . import items as item_graph
 from .config import VERSION, Paths
 from .db import Tx, connect, get_setting, jdump, jload, migrate, set_setting
 from .jobs import Scheduler, language, music_lookup_enabled, tmdb_client
@@ -1753,6 +1754,8 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
             for f in d["files"]:
                 f["subtitles"] = opensubtitles.listing(con, f["id"], f["subtitles"])  # + downloaded, without copies
             d["opensubtitles"] = opensubtitles.api_key(con) is not None  # the player offers "Check OpenSubtitles"
+        if r["kind"] in ("movie", "show"):  # files the last scan didn't find (admins can remove them on the page)
+            d["missing_files"] = len(item_graph.missing_files(con, item_id))
         watch.annotate(con, me["id"], [d, *d["children"], *d["ancestors"]])
         if r["kind"] == "episode":
             d["next_id"] = watch.next_episode(con, item_id)
@@ -2292,6 +2295,34 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                for (root, where), (n, m) in found.items()]
         out.sort(key=lambda x: (-x["files"], x["path"].casefold()))
         return {"folders": out[:20], "more": max(0, len(out) - 20)}
+
+    @app.post("/api/items/{item_id}/remove-missing", dependencies=ADMIN)
+    def remove_missing(item_id: int, con=Depends(db)):
+        """Forget a movie's or show's files that are gone from disk (deleted on purpose), and the movie/episodes
+        left without a file. Scans never do this by themselves (a half-mounted share would empty a library), so
+        each file is checked again first: its library folder must be reachable and the file still not there.
+        Media folders are only read. → {removed (files), kept (back on disk), title_removed}."""
+        r = con.execute("SELECT kind, library_id FROM items WHERE id=?", (item_id,)).fetchone()
+        if not r or r["kind"] not in ("movie", "show"):
+            raise HTTPException(404, "no such show/movie")
+        rows = item_graph.missing_files(con, item_id)
+        if not rows:
+            return {"removed": 0, "kept": 0, "title_removed": False}
+        reachable: dict[str, bool] = {}
+        gone = []
+        for f in rows:  # disk first, outside any write
+            if f["root"] not in reachable:
+                reachable[f["root"]] = readonly.root_status(Path(f["root"]))["readable"]
+            if not reachable[f["root"]]:
+                raise HTTPException(409, f"The library folder {f['root']} can't be reached right now, so BAMS can't "
+                                         "tell whether the files are really gone. Try again when it's back.")
+            if not (Path(f["root"]) / f["rel_path"]).exists():
+                gone.append(f["id"])
+        with Tx(con):
+            item_graph.remove_files(con, r["library_id"], gone)
+        title_removed = not con.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone()
+        log.info("Removed %d missing file(s) of item %d%s", len(gone), item_id, " and the title" if title_removed else "")
+        return {"removed": len(gone), "kept": len(rows) - len(gone), "title_removed": title_removed}
 
     @app.get("/api/musicbrainz/search", dependencies=ADMIN)
     def musicbrainz_search(kind: str = Query(pattern="^(album|artist)$"), q: str = Query(min_length=1),

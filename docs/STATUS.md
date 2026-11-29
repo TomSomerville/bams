@@ -188,6 +188,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 10-19 | **Quick account switching with no PIN/password** between accounts already signed in on that browser (web) or PC (theatre mode); at most 5; web keeps the others' tokens in an **HttpOnly cookie** (`bams_others`), never in page storage; signing out moves to the next account. Not on the Samsung/Fire TV apps | Owner chose "Nothing" for switching; the cookie keeps tokens out of reach of page scripts. Theatre mode already keeps its own bearer token in `bams.theatre.*` storage, so its other accounts live there too |
 | 10-22 | **The Fire TV app releases its player whenever it isn't in front** (rebuilt paused at the same place on return), and Dolby sound that won't start is retried **as AAC from the server before a full conversion** | A player only paused in the background held the TV's one Dolby output through a day of standby; it stayed stuck and every later Dolby video hung (sound never started) or was refused. Converting only the sound keeps the picture as-is and costs the server little |
 | 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
+| 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
 | 10-19 | **No personal or machine-specific content in git** ([SECURITY-PRACTICES.md](SECURITY-PRACTICES.md)): the owner's machine details live in git-ignored `CLAUDE.local.md`; skills and `launch.json` are local only; `tools/privacy_check.py` runs as the pre-commit hook; commits use the GitHub no-reply email; history rewritten once to remove what had been committed | Owner's request, so the repo can be public |
 
 ## 4. Built so far
@@ -198,7 +199,8 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - **Read-only enforcement:** `readonly.py` (RO opener, walker, audit hook blocking ~25 write operations
   inside media roots). Verified on real data: a full scan changed 0 of 211 file attributes.
 - **Scanner:** walk → diff (size + mtime) → parse → link → probe. Detects moved/renamed files by
-  fingerprint (OpenSubtitles-style hash) and keeps their identity. Missing files are flagged, not deleted.
+  fingerprint (OpenSubtitles-style hash) and keeps their identity. Missing files are flagged, not deleted
+  (an admin removes a gone title from its page: "Remove from BAMS", `POST /api/items/{id}/remove-missing`).
   Offline roots are skipped, not marked missing. Files still being copied (locked) are retried next scan.
   Parser upgrades trigger re-parse (`PARSER_VERSION`).
 - **Parser:** guessit plus our own rules: show folder vs season folder, SxxEyy/NxNN/ranges/multi-episode,
@@ -469,6 +471,22 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-11-28: Remove a deleted movie (or a show's deleted episodes) from its page
+- **What / why:** owner deleted a test movie and wanted it out of BAMS; scans only flag missing files, so it stayed
+  listed for good. Movie and show pages now tell admins how many files are missing (`missing_files` in the title's
+  details) with a **Remove from BAMS** button (confirm step). `POST /api/items/{id}/remove-missing` re-checks each file
+  (its library folder must be reachable, else 409 and nothing removed; a file back on disk is kept), deletes the gone
+  files' rows and the movie/episodes/seasons left without a file (`items.remove_files` → `cleanup_orphans`). A movie
+  with nothing left is removed and the page goes back to the library. Owner: on title pages only, not library-wide.
+- **Files:** `server/bams/items.py` (`missing_files`, `remove_files`), `server/bams/app.py` (route, `get_item`),
+  `web/src/pages/Detail.tsx` (`MissingFiles`), `web/src/api.ts`, `web/src/styles.css`, `server/tests/test_remove_missing.py`.
+- **Verified:** 6 new tests (movie removed and stays gone after a rescan, one missing version keeps the movie, a show
+  loses only its missing episodes/empty season, a file back on disk is kept, unreachable folder removes nothing,
+  admins/movies/shows only); full suite 465 passed on Linux, the known `test_encoder_choice_api` deselected; web + TV
+  `tsc`, web build. Scratch server: deleted a mock movie's file, rescanned, the note and button showed, Remove took the
+  movie out and returned to the library, the other movie stayed; no console errors.
+- **Left open:** not released yet. A movie whose file is gone still shows Play. Music (albums/artists) has no such button.
 
 ### 2026-11-28: Holiday lists show every title, not the first 500 (release 0.25.6)
 - **What / why:** owner, after 0.25.5: fix the same cut-off for holidays. The holiday page and the Library page's

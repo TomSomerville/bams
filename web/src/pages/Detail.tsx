@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary } from "../api";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary, type RemoveMissingResult } from "../api";
 import { Backdrop, Poster } from "../components/Art";
 import { ListToggle, PlayBadge, PosterCard, progressOf } from "../components/Cards";
 import { DownloadButton } from "../components/Download";
@@ -67,6 +67,63 @@ function WatchedButton({ item, watched, done, small }: { item: ItemSummary; watc
     </button>
   ) : (
     <button className="btn ghost" onClick={toggle}><Icon name={watched ? "eyeOff" : "check"} /> {label}{what}</button>
+  );
+}
+
+/** Admins: this movie's/show's files the last scan didn't find (deleted or moved), and a way to forget them.
+ *  Removing a whole movie (or every episode) takes the title out of BAMS. Media folders are never touched. */
+function MissingFiles({ item, done }: { item: ItemDetail; done: () => void }) {
+  const { call, to } = useScope();
+  const nav = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const n = item.missing_files ?? 0;
+  const all = item.kind === "movie" ? n >= item.files.length : n >= (item.episodes ?? 0) && n > 0;
+  if (!n && !msg) return null;
+
+  const remove = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await call.post<RemoveMissingResult>(`/api/items/${item.id}/remove-missing`);
+      if (r.title_removed) {
+        nav(to(`/library/${item.library_id}`), { replace: true });
+        return;
+      }
+      setAsking(false);
+      setMsg({ text: r.kept ? `Removed ${r.removed}. ${r.kept} ${r.kept === 1 ? "is" : "are"} back on disk and stayed.`
+        : `Removed ${r.removed} missing ${r.removed === 1 ? "file" : "files"}.` });
+      done();
+    } catch (e) {
+      setMsg({ text: (e as Error).message, bad: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const files = `${n} ${n === 1 ? "file" : "files"}`;
+  return (
+    <div className="missing-files">
+      {n > 0 && (
+        <p className="key-msg warn">
+          {item.kind === "movie" ? (all ? "This movie's file is" : `${files} of this movie are`)
+            : `${files} of this show ${n === 1 ? "is" : "are"}`} no longer on disk (deleted, or moved out of the library).
+        </p>
+      )}
+      {n > 0 && !asking && (
+        <button className="btn ghost small" onClick={() => setAsking(true)}><Icon name="close" size={14} /> Remove from BAMS</button>)}
+      {asking && (
+        <div className="missing-confirm">
+          <span>{all ? `Remove ${item.title} from BAMS? Its watch progress goes too.`
+            : `Forget the missing ${n === 1 ? "file" : "files"}${item.kind === "show" ? " and the episodes left without one" : ""}?`}
+            {" "}Nothing in your media folders is touched.</span>
+          <button className="btn primary small" disabled={busy} onClick={remove}>{busy ? "Removing…" : "Remove"}</button>
+          <button className="btn ghost small" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      )}
+      {msg && <p className={`key-msg ${msg.bad ? "bad" : "ok"}`}>{msg.text}</p>}
+    </div>
   );
 }
 
@@ -210,6 +267,7 @@ export default function Detail() {
               <a className="btn ghost" href={`https://www.imdb.com/title/${item.ids.imdb}/`} target="_blank" rel="noreferrer">IMDb</a>
             )}
           </div>
+          {admin && <MissingFiles item={item} done={reload} />}
           {item.kind === "movie" && file && <TechInfo f={file} />}
         </div>
       </div>
