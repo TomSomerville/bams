@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from . import items
+from . import duplicates, items
 from .db import Tx, jdump, jload, now
 from .parse import title_key
 from .tmdb import InvalidKey, Tmdb, TmdbError
@@ -215,9 +215,12 @@ def _merge_duplicate(con: sqlite3.Connection, lib_id: int, kind: str, item_id: i
     """If another title in the library already has this TMDB id, fold this one into it: the same show or film under
     two folder names. Not another edition of it ("No Laugh Track"): that one keeps its own title, with the same
     TMDB information (episode names, pictures)."""
-    other = con.execute("""SELECT id FROM items WHERE library_id=? AND kind=? AND tmdb_id=? AND id<>?
-                           AND COALESCE(edition, '') = COALESCE((SELECT edition FROM items WHERE id=?), '')
-                           ORDER BY id LIMIT 1""", (lib_id, kind, tmdb_id, item_id, item_id)).fetchone()
+    if duplicates.is_apart(con, item_id):  # split out of a merge by an admin: stays a title of its own
+        return item_id
+    other = con.execute(f"""SELECT id FROM items i WHERE library_id=? AND kind=? AND tmdb_id=? AND id<>?
+                            AND COALESCE(edition, '') = COALESCE((SELECT edition FROM items WHERE id=?), '')
+                            AND NOT {duplicates.APART_SQL.format(col='i.id')}
+                            ORDER BY id LIMIT 1""", (lib_id, kind, tmdb_id, item_id, item_id)).fetchone()
     if not other:
         return item_id
     items.merge_titles(con, other["id"], item_id)
@@ -231,6 +234,11 @@ def match_title(con: sqlite3.Connection, tmdb: Tmdb, images: Path, item_id: int,
     kind, lib_id = it["kind"], it["library_id"]
     query, year = it["parsed_title"] or it["title"], it["year"]
     s: float | None = 1.0
+    if tmdb_id is None and not manual and duplicates.is_apart(con, item_id):
+        # split out of a title it was wrongly merged into: searching would find that title again (Fix match picks)
+        with Tx(con):
+            con.execute("UPDATE items SET match_status='unmatched', updated_at=? WHERE id=?", (now(), item_id))
+        return False
     if tmdb_id is None:
         tmdb_id = _resolve_id(tmdb, _path_ids(con, item_id, kind), kind)
     if tmdb_id is None:

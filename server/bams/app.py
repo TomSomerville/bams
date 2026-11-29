@@ -27,7 +27,7 @@ from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import auth, fsbrowse, hls, identify, library, matcher, music_match, probe, readonly, stream, subtitles, watch
+from . import auth, duplicates, fsbrowse, hls, identify, library, matcher, music_match, probe, readonly, stream, subtitles, watch
 from . import devices, holidays, music, netflow, opensubtitles, security, updates, user_playlists
 from . import items as item_graph
 from .config import VERSION, Paths
@@ -1754,6 +1754,11 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
             for f in d["files"]:
                 f["subtitles"] = opensubtitles.listing(con, f["id"], f["subtitles"])  # + downloaded, without copies
             d["opensubtitles"] = opensubtitles.api_key(con) is not None  # the player offers "Check OpenSubtitles"
+        if r["kind"] == "movie" and len(rows) > 1:  # several files: what each one's name says, which can be split out
+            split_ok = duplicates.splittable(con, item_id)
+            for f, row in zip(d["files"], rows):
+                f["name"] = duplicates.name_of(jload(row["parse"]))
+                f["split_ok"] = f["id"] in split_ok
         if r["kind"] in ("movie", "show"):  # files the last scan didn't find (admins can remove them on the page)
             d["missing_files"] = len(item_graph.missing_files(con, item_id))
         watch.annotate(con, me["id"], [d, *d["children"], *d["ancestors"]])
@@ -2295,6 +2300,24 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                for (root, where), (n, m) in found.items()]
         out.sort(key=lambda x: (-x["files"], x["path"].casefold()))
         return {"folders": out[:20], "more": max(0, len(out) - 20)}
+
+    @app.get("/api/duplicates", dependencies=ADMIN)
+    def duplicates_report(con=Depends(db)):
+        """Settings → Possible duplicates: titles holding files found under different names (folded together on
+        matching), a film or episode with several files, one title in several libraries, same-named titles."""
+        return duplicates.report(con)
+
+    @app.post("/api/files/{file_id}/split", dependencies=ADMIN)
+    def split_file(file_id: int, con=Depends(db)):
+        """Take a file out of the movie it was merged into: it becomes a title of its own, named by the file and
+        never merged again (pick its TMDB title with Fix match). Kept across rescans. → {item_id}."""
+        try:
+            with Tx(con):
+                new_id = duplicates.split(con, file_id)
+        except duplicates.SplitError as e:
+            raise HTTPException(409, str(e)) from None
+        log.info("Split file %d out into its own movie %d", file_id, new_id)
+        return {"item_id": new_id}
 
     @app.post("/api/items/{item_id}/remove-missing", dependencies=ADMIN)
     def remove_missing(item_id: int, con=Depends(db)):

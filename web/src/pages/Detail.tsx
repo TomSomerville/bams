@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary, type RemoveMissingResult } from "../api";
 import { Backdrop, Poster } from "../components/Art";
@@ -15,7 +15,42 @@ import { useApi } from "../useApi";
 import { MusicDetail } from "./Music";
 import { PlayRandomButton } from "../random";
 
-function TechInfo({ f }: { f: FileInfo }) {
+/** One of a movie's several files: what its name says, where it is, and (admins) "Split out" when it was found
+ *  under another name and folded into this movie on matching. */
+function FileHead({ f, admin, done }: { f: FileInfo; admin: boolean; done: (newId?: number) => void }) {
+  const { call } = useScope();
+  const [asking, setAsking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const split = () => {
+    setErr(null);
+    call.post<{ item_id: number }>(`/api/files/${f.id}/split`, {})
+      .then((r) => done(r.item_id)).catch((e) => setErr((e as Error).message));
+  };
+  return (
+    <div className="tech-file">
+      <div className="tech-file-line">
+        <strong>{f.name ?? f.path.split("/").pop()}</strong>
+        {!f.available && <span className="status-pill warn">missing</span>}
+        <span className="spacer" />
+        {admin && f.split_ok && !asking && (
+          <button className="btn ghost small" onClick={() => setAsking(true)}
+            title="This file was found under another name. Make it a movie of its own.">Split out</button>)}
+      </div>
+      <code>{f.path}</code>
+      {asking && (
+        <div className="missing-confirm">
+          <span>Make <strong>{f.name}</strong> a movie of its own? It won't be merged again; pick its TMDB title with
+            Fix match.</span>
+          <button className="btn primary small" onClick={split}>Split out</button>
+          <button className="btn ghost small" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      )}
+      {err && <p className="key-msg bad">{err}</p>}
+    </div>
+  );
+}
+
+function TechInfo({ f, head }: { f: FileInfo; head?: ReactNode }) {
   const p = f.probe;
   const rel = f.release ?? {};
   const video = p?.video
@@ -29,6 +64,7 @@ function TechInfo({ f }: { f: FileInfo }) {
   return (
     <>
       <dl className="tech">
+        {head}
         <div><dt>Playback</dt><dd><PlayBadge method={f.playback.method} /></dd></div>
         <div><dt>Video</dt><dd>{video}</dd></div>
         <div><dt>Audio</dt><dd>{audio}</dd></div>
@@ -189,6 +225,7 @@ function Episodes({ season, picked, onChange, admin }: { season: ItemSummary; pi
 export default function Detail() {
   const { id } = useParams();
   const { to, remote } = useScope();
+  const navigate = useNavigate();
   const [search] = useSearchParams();
   const wantSeason = Number(search.get("season")) || null;  // ?season=<season id> (Continue Watching's episode line)
   const pickedEpisode = Number(search.get("episode")) || null;  // &episode=<id>: pointed out (from the watch list)
@@ -268,7 +305,16 @@ export default function Detail() {
             )}
           </div>
           {admin && <MissingFiles item={item} done={reload} />}
-          {item.kind === "movie" && file && <TechInfo f={file} />}
+          {item.kind === "movie" && item.files.length === 1 && <TechInfo f={item.files[0]} />}
+          {item.kind === "movie" && item.files.length > 1 && (
+            <div className="tech-files">
+              <p className="tech-note">This movie has {item.files.length} files.</p>
+              {item.files.map((f) => (
+                <TechInfo key={f.id} f={f} head={<FileHead f={f} admin={admin}
+                  done={(id) => (id ? navigate(to(`/title/${id}`)) : reload())} />} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

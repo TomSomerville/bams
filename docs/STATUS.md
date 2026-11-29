@@ -189,6 +189,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 10-22 | **The Fire TV app releases its player whenever it isn't in front** (rebuilt paused at the same place on return), and Dolby sound that won't start is retried **as AAC from the server before a full conversion** | A player only paused in the background held the TV's one Dolby output through a day of standby; it stayed stuck and every later Dolby video hung (sound never started) or was refused. Converting only the sound keeps the picture as-is and costs the server little |
 | 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
 | 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
+| 11-28 | **A wrongly merged movie file is split out by hand and stays apart** (`files.manual.apart`: its title is never folded into another and isn't searched on TMDB by itself; Fix match picks its title). Duplicates are only listed, never merged or removed automatically | Owner: a second film named like "Film – Something Else (2026)" vanished into "Film (2008)" (matching folds titles with one TMDB id). Searching again would find the other film's id again, so the split title waits for Fix match |
 | 10-19 | **No personal or machine-specific content in git** ([SECURITY-PRACTICES.md](SECURITY-PRACTICES.md)): the owner's machine details live in git-ignored `CLAUDE.local.md`; skills and `launch.json` are local only; `tools/privacy_check.py` runs as the pre-commit hook; commits use the GitHub no-reply email; history rewritten once to remove what had been committed | Owner's request, so the repo can be public |
 
 ## 4. Built so far
@@ -220,6 +221,10 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - **TMDB matcher:** path-id hints → `/find`, else search + confidence score (≥0.80) → details, images, seasons,
   episodes. Duplicate titles are merged. Low confidence → "unmatched" (never guessed). Refresh before 6 months.
   Fix-match endpoint; Fix match lists the title's folders/files (`/api/items/{id}/folders`).
+- **Possible duplicates** (`duplicates.py`, Settings, admins): titles holding files found under different names
+  (merged on matching), a film/episode with several files, one title in several libraries, same-named titles. A movie
+  with several files shows each in its own Playback box; admins split a wrongly merged file out (`apart`, never merged
+  again, matched only through Fix match).
 - **Probe:** ffprobe summary (container, codecs, resolution, HDR, audio/subtitle tracks; music tags, embedded cover flag).
 - **Music libraries:** artist > album > track from tags (ffprobe) with the folder layout as fallback (disc folders,
   `Artist - Album`, FMA-style names). Album covers from `cover.jpg`/`folder.jpg`… or the embedded picture;
@@ -471,6 +476,28 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-11-28: Possible duplicates, every file of a movie on its page, Split out (release 0.27.0)
+- **What / why:** owner suspected same-named files get merged; a second film ("Film – Other Name (2026)") didn't show
+  up anywhere. The parser keeps such names apart, but matching folds two titles with the same TMDB id into one
+  (`matcher._merge_duplicate`), and the movie page showed only one file, so the other seemed gone. Now: Settings →
+  **Possible duplicates** (`GET /api/duplicates`: `names` merged under different names, `copies`, `episode` with
+  several files, `libraries`, `same_title`; CD1/CD2 parts left out). A movie with several files shows each one's own
+  Playback/Video/Audio/Subtitles box with its name and path; admins get **Split out** on files named differently from
+  the movie (`POST /api/files/{id}/split` → `duplicates.split`: drops the merged name's `item_keys` row, saves a hand
+  identification `{title, year, edition, apart, kept}`; the new title is `unmatched` until Fix match). `matcher`:
+  `_merge_duplicate` never folds into or from an `apart` title; `match_title` doesn't search for one.
+- **Files:** `server/bams/duplicates.py` (new), `server/bams/matcher.py`, `server/bams/app.py` (routes, `name`/`split_ok`
+  on a movie's files), `web/src/components/Duplicates.tsx` (new), `web/src/pages/Detail.tsx` (`FileHead`, per-file
+  `TechInfo`), `web/src/pages/Settings.tsx`, `web/src/api.ts`, `web/src/styles.css`, `server/tests/test_duplicates.py`.
+- **Verified:** 4 new tests (a merge listed and both files on the page; split stays apart across rescans, matching with
+  retries and Fix match both ways; copies and CD parts; an episode with two files); full suite 469 passed on Linux
+  (known `test_encoder_choice_api` deselected; `test_live_remux_keeps_sound_with_picture_after_a_seek` failed once
+  under load, passed 3 reruns); web `tsc` + build. Scratch server: merged mock movie showed both file boxes, Settings
+  listed it, Split out made the second file its own movie; no horizontal scroll at phone width.
+- **Left open:** the owner's missing film wasn't confirmed on the live server (not reachable from the Linux PC): if
+  it's not in Possible duplicates after updating, the scan never added it, a separate problem. Play still plays the
+  first available file of a merged movie (no file picker). Shows can't be split.
 
 ### 2026-11-28: Remove a deleted movie (or a show's deleted episodes) from its page (release 0.26.0)
 - **What / why:** owner deleted a test movie and wanted it out of BAMS; scans only flag missing files, so it stayed

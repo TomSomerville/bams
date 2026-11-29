@@ -57,7 +57,8 @@ bams/
 │   │   ├── parse.py           Filename/folder → Parsed (show/season/episode or movie). Pure functions; every name is read through `_read` (guessit, with hyphenated words kept whole: `_protect`); `_show_dir`/`_show_dir_at` pick the folder that names the show (`title_folder` for Fix match); `guess()` = Auto fill's best guess when the rules can't place a file; `edition_of` reads an edition ("No Laugh Track", "Director's Cut", Plex's `{edition-…}`) from a show folder or a movie's name, only when set apart from the name
 │   │   ├── items.py           Item graph: get-or-create show/season/episode/movie (an edition is its own title: key `<title>~<edition>`, name `edition_name` "M*A*S*H (No Laugh Track)"), link files, merge, cleanup, a title's missing files (`missing_files`, `remove_files`)
 │   │   ├── identify.py        Files identified by hand (files.manual, {skip} = don't place, kept = off the Unrecognized list): parsed_for() (scanner), from_name() (rules, then Auto fill guess), store(), keep(), replace_unplaced(), TMDB/IMDb link lookup, names for suggestions
-│   │   ├── matcher.py         TMDB matching + metadata/artwork fill + refresh + merge duplicates; movie keywords into `items.extra.keywords` (with the match, else `fill_keywords`: 50 per scan)
+│   │   ├── duplicates.py      Settings → Possible duplicates (`report`), Split out a merged movie file (`split`, `splittable`; hand identification with `apart`, `is_apart`/`APART_SQL` for the matcher)
+│   │   ├── matcher.py         TMDB matching + metadata/artwork fill + refresh + merge duplicates (never an `apart` title); movie keywords into `items.extra.keywords` (with the match, else `fill_keywords`: 50 per scan)
 │   │   ├── tmdb.py            TMDB HTTP client (Bearer or api_key), throttle/retry, image cache download
 │   │   ├── probe.py           ffprobe discovery + JSON → compact summary (codecs, resolution, HDR + DV profile, sar +
 │   │   │                      field_order via geometry(), tracks); video_geometry() for older probes
@@ -120,6 +121,7 @@ bams/
 │       │   ├── PasswordInput.tsx  Password field with a show/hide button (sign-in, setup, accounts)
 │       │   ├── WatchSettings.tsx  Playback card: "started after" seconds and "watched at" %
 │       │   ├── SecuritySettings.tsx  Settings → Security: wrong-password threshold, account locks, IP lists, sign-in log, traffic log
+│       │   ├── Duplicates.tsx  Settings → Possible duplicates (admins; `GET /api/duplicates`, links to each title)
 │       │   ├── Identify.tsx   UnrecognizedFiles list (all libraries or one) + IdentifyForm (link lookup, fields with suggestions, undo)
 │       │   ├── Combo.tsx      Text field with as-you-type suggestions (keyboard + mouse)
 │       │   ├── ConfigBanner.tsx  "TMDB key not configured" (admins) → /settings#tmdb; "can't reach server"
@@ -147,7 +149,7 @@ bams/
 │           ├── Home.tsx       Hero + rows (Continue Watching, the watch list, Recently Added, libraries, Top Rated, one row per genre from /api/genres) in the user's order (homeRows.ts)
 │           ├── HolidayPage.tsx  /holiday/next|recent: a Home holiday row's "See all": every server's movies and episodes about it (useEverywhere + holidayOrder), kind chips; under Episodes a Shuffle chip (this server's episodes about it → the video queue)
 │           ├── Library.tsx    /library/:id grid, sort, filter chips (Upcoming / Recent holiday, admins' Unidentified = `match_status=pending,unmatched`, clicking one opens Fix match; genres); admins: Unrecognized tab (?tab=unrecognized) (music libraries → MusicLibrary)
-│           ├── Detail.tsx     /title/:id[?season=<season id>[&episode=<id>]]: show (season tabs → episodes, watched + watch list toggles; `episode` picked out) or movie (Resume, TechInfo); watch list buttons; admins: `MissingFiles` (files gone from disk → Remove from BAMS); music → MusicDetail
+│           ├── Detail.tsx     /title/:id[?season=<season id>[&episode=<id>]]: show (season tabs → episodes, watched + watch list toggles; `episode` picked out) or movie (Resume, TechInfo: one box per file when there are several, `FileHead` with admins' Split out); watch list buttons; admins: `MissingFiles` (files gone from disk → Remove from BAMS); music → MusicDetail
 │           ├── Watchlist.tsx  /watchlist: every server's watch list as one grid (useEverywhere + listedOrder), sort, kind chips, rename (`watchlist_name` pref), empty state
 │           ├── MusicHome.tsx  A music library's Home tab: Recently Added, Released This Week, Upcoming Holiday sections (GET …/music-home), each with Shuffle (…/music-home/<section>/random → playRandom)
 │           ├── Music.tsx      MusicLibrary (Home (default, no `view`)/Artists/Albums/Playlists/Genres tabs, kept in the address as `view`/`genre`; TopSongs + `/top-songs/:id`: your playlists + New playlist, then imported), artist page, album page + TrackList (add-to-playlist / download icons; `edit`: drag + take out), Fix match,
@@ -157,7 +159,7 @@ bams/
 │           │                  sound / subtitles / quality menus, canDecode() fallback, keyboard; sleep mode (SLEEP_MORE,
 │           │                  location.state.sleep), "Check OpenSubtitles…" (FindSubtitles, found/dropped tracks)
 │           ├── Search.tsx     /search?q= (shows & movies, artists, albums, tracks)
-│           └── Settings.tsx   Admins: libraries, unrecognized files, TMDB, music, playback, accounts. Viewers: their account only
+│           └── Settings.tsx   Admins: libraries, unrecognized files, possible duplicates, TMDB, music, playback, accounts. Viewers: their account only
 │
 ├── tv/                       ── Samsung TV app (Tizen web app, React + Vite + TS; tv/README.md; also the Fire TV app's page and theatre mode's, served at /theatre/) ──
 │   ├── tizen/config.xml       Manifest (app id BAMSmedia1.BAMS, privileges, pointing-device-support off) + icon.png
@@ -725,6 +727,8 @@ at once. The how-to-get-a-key guide is a static page, `web/public/help/tmdb.html
 | `GET /api/files/{id}/opensubtitles?languages=` → `{what, by, results, account}` · `POST /api/files/{id}/opensubtitles {file_id, language, release, hearing_impaired}` → `{track, remaining, message}` | search for a file / download one as its track (409 no key, 429 daily limit, 502 OpenSubtitles failed) | FindSubtitles, TV Player |
 | `DELETE /api/files/{id}/subtitles/d<n>` | remove a downloaded subtitle (who downloaded it, or an admin) | FindSubtitles |
 | `GET /api/items/{id}/folders` (admin) → `{folders: [{path, files, missing}], more}` | a show's folders / a movie's files on the server | FixMatch |
+| `GET /api/duplicates` (admin) → `[{type, kind, library, item_id, title, year, note, entries}]` | possible duplicates: `names` (one title with files found under different names), `copies`, `episode`, `libraries`, `same_title` | Duplicates.tsx |
+| `POST /api/files/{id}/split` (admin) → `{item_id}` | take a movie's differently named file out as its own title (kept apart, `unmatched` until Fix match); 409 with the reason (own file, copies, only file, not a movie). `GET /api/items/{id}` of a movie with several files has `name` and `split_ok` on each file | Detail (FileHead) |
 | `POST /api/items/{id}/remove-missing` (admin) → `{removed, kept, title_removed}` | forget a movie's/show's files gone from disk and the movie/episodes left without one; 409 while the library folder can't be reached; `GET /api/items/{id}` of a movie/show has `missing_files` | Detail (MissingFiles) |
 | `GET /api/files/{id}/audio?t=` | music converted to AAC (fMP4, `audio/mp4`) or FLAC (`audio/flac`, per `music_output`) from `t` | music.tsx |
 | `GET /api/images/{path}` | cached artwork (path-traversal checked) | everywhere |
@@ -777,6 +781,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | `test_readonly.py` | 15 write attempts must all raise and leave the tree byte-identical; reads allowed; full scan leaves media untouched; root validation |
 | `test_parse.py` | hyphenated names (Catch-22 folder, Ant-Man/Spider-Man/Obi-Wan/She-Ra/9-1-1, "Naruto-01" stays an episode, lowercase scene groups), `title_folder`; real-world names: scene packs, nested packs (megapack/show/S03/release/…), Plex layout, friend's quoted format, multi-ep, ranges, id tags, release-tag brackets, extras with the season in their name, Series-N folders, movies; `guess()` cases (and where it gives up) |
 | `test_scanner.py` | grouping, idempotent rescan, moved file keeps its row, deleted → flagged, offline root, movie versions, no write lock while walking/hashing, unnumbered extras in season folders (+ merge), progress reports (done/total/bytes) + Scheduler record |
+| `test_duplicates.py` | Possible duplicates and Split out: a merge listed with both files on the page, the split title stays apart across rescans/matching/Fix match, copies and CD parts, an episode with two files |
 | `test_remove_missing.py` | Remove from BAMS on a title's page: a deleted movie removed (stays gone after a rescan), one missing version keeps the movie, a show loses only its missing episodes, a file back on disk kept, unreachable folder → 409, admins and movies/shows only |
 | `test_matcher.py` | fake TMDB (httpx.MockTransport): match, merge of two folders, episode fill, unmatched, no key sent to the image CDN, exact title beats a wrong year, franchise-prefix tail rule |
 | `test_api.py` | library CRUD/validation, fs browse, SPA fallback, key never returned, saving a key queues TV/movie libraries, cross-thread connection, movie-in-TV-library hint, library order + v7 migration, files are streamed but never offered for download (no route, no `download_url`, no file name) |
@@ -835,6 +840,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | What the traffic log records / how it rotates | record dict in `security.Gate`; `netflow.py` (`segment_size`, `SCAN_BUDGET`, `DEFAULT_MAX_BYTES`) |
 | When something counts as watched, what Continue Watching offers | admin settings via `watch.thresholds` (defaults `WATCHED_PERCENT`, `RESUME_AFTER`), `continue_watching`, `next_episode`; what "Remove from Continue Watching" hides and what brings it back: `hide_continue` + `taken_out` |
 | Long press: web / holding OK on the TV | web `useLongPress` in `components/Cards.tsx` (`LONG_PRESS`); TV `tv/src/hold.ts` (`HOLD_MS`, `NO_UP_WAIT`; any element with `data-hold` + `onContextMenu`), tests `tv/test/hold.test.ts` |
+| What counts as a possible duplicate / when a file can be split out | `duplicates.py` (`report`, `splittable`, `split`), `matcher._merge_duplicate` |
 | What a hand identification can say / how links are read | `identify.py` (`manual_parsed`, `lookup`, `_TMDB_URL`), `IdentifyIn` in `app.py`, `Identify.tsx` |
 | Add a per-user preference | `auth.PREFS` (+ `auth._valid` if it isn't a bool) + `PrefsIn` in `app.py` + `Prefs` in `web/src/api.ts` / `DEFAULT_PREFS` in `auth.tsx` |
 | The watch list: what can go on it, order, how entries look | `watch.LISTABLE` / `add_to_list` / `watch_list`, route `get_watchlist` in `app.py`; merge + look `everywhere.listedOrder` / `listedLook` (shared with the TV); web `Cards.tsx` `ListToggle` / `ListedCard` / `listedPage`, `pages/Watchlist.tsx`; TV `ListMenu.tsx`, `screens/Watchlist.tsx`; default name `homeRows.WATCHLIST_NAME` |

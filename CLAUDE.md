@@ -471,4 +471,8 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   video must take `split_audio` too. Test such files with
   `test_audio_lag.make_clip`. A plain `ffmpeg -c copy` remux doesn't repair such a file (FFmpeg only waits ~10 s for the
   late stream); one with the file as two inputs (`-map 0:v -map 1:a`) does.
+- **A split-out movie stays apart** (`files.manual.apart`, `duplicates.split`): any code that merges titles or searches
+  TMDB for one must check `duplicates.is_apart` / `APART_SQL` (`matcher._merge_duplicate`, `match_title`), or the
+  admin's split is undone at the next scan. Splitting drops the merged name's `item_keys` row; keep that, or the file
+  goes straight back into the movie.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

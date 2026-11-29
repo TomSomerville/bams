@@ -256,6 +256,10 @@ export type FileInfo = {
   available: boolean;
   probe: Probe | null;
   release: Record<string, string> | null;
+  /** movies with several files: "Title (Year)" as this file's own name gives it */
+  name?: string;
+  /** movies with several files: this one was named differently and can be split out (POST /api/files/:id/split) */
+  split_ok?: boolean;
   playback: {
     method: PlayMethod;
     /** "file": original bytes, seek with Range. "remux": video copied + audio converted to AAC; seek with ?t=.
@@ -307,6 +311,20 @@ export type ItemDetail = ItemSummary & {
   opensubtitles?: boolean;
   /** movies/shows: files the last scan didn't find (admins can remove them: POST /api/items/:id/remove-missing) */
   missing_files?: number;
+};
+/** Settings → Possible duplicates (GET /api/duplicates, admins). */
+export type DuplicateGroup = {
+  /** names: one title holding files found under different names (folded together on matching) · copies: one movie,
+   *  several files of the same name · episode: one episode, several files · libraries: one TMDB title in several
+   *  libraries · same_title: separate titles with the same name and year */
+  type: "names" | "copies" | "episode" | "libraries" | "same_title";
+  kind: "movie" | "show";
+  library: string | null;
+  item_id: number;
+  title: string;
+  year: number | null;
+  note: string;
+  entries: { label: string; path?: string; file_id?: number; item_id?: number; available?: boolean; size?: number }[];
 };
 export type RemoveMissingResult = { removed: number; kept: number; title_removed: boolean };
 

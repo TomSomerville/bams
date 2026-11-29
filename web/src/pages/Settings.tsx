@@ -13,6 +13,7 @@ import { TvSettings } from "../components/TvSettings";
 import { TheatreSettings } from "../components/TheatreSettings";
 import Icon from "../components/Icon";
 import { AutofillSettings, UnrecognizedFiles } from "../components/Identify";
+import Duplicates from "../components/Duplicates";
 import MusicSettings from "../components/MusicSettings";
 import SecuritySettings from "../components/SecuritySettings";
 import ServerNameSettings from "../components/ServerNameSettings";
@@ -432,6 +433,12 @@ function AdminSettings() {
         across rescans.</p>
       <div className="lib-list"><AutofillSettings onChange={changed} /></div>
       <UnrecognizedFiles reloadKey={libs?.map((l) => `${l.files.unrecognized}/${l.files.guessed ?? 0}`).join()} onChange={changed} />
+
+      <div className="section-head" id="duplicates"><h2 className="section-title">Possible duplicates</h2></div>
+      <p className="muted">Titles that may be in your libraries twice. When files with different names are taken for
+        the same film or show, they're shown as one title and the other file seems to be missing: open the movie to see
+        all its files and split the wrong one out. Nothing here changes your media folders.</p>
+      <Duplicates reloadKey={libs?.map((l) => l.files.total).join()} />
 
       <div className="section-head"><h2 className="section-title">Metadata</h2></div>
       <TmdbSettings />

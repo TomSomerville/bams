@@ -240,6 +240,15 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .tech dt { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .tech dd { margin: 0; font-weight: 600; font-size: 14px; }
 .tech-note { margin: 0; font-size: 13px; color: var(--muted); }
+.tech-files { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.tech-files .tech { margin: 0; }
+.tech-file { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: 13px; min-width: 0; }
+.tech-file-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+.tech-file code { color: var(--muted); overflow-wrap: anywhere; }
+.tech-file .key-msg { margin: 0; }
+.dup-actions { display: flex; align-items: center; gap: 12px; }
+.dup-note { margin: 0 0 6px; font-size: 13px; }
+.unrecognized-files > li code { overflow-wrap: anywhere; }
 
 .seasons { position: relative; padding: 40px var(--gutter) 0; }
 .season-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
