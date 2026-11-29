@@ -3,6 +3,20 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.27.0 (2026-11-28)
+
+### Added
+- **Possible duplicates.** Settings has a new list for admins of titles that may be in your libraries twice. It shows
+  files with different names that were taken for the same film or show and shown as one (the other one seemed to be
+  missing), a film or episode with several files, the same title in more than one library, and separate titles with
+  the same name.
+- **Every file of a movie on its page.** A movie with more than one file shows each file in its own box, with its name,
+  where it is, and its playback, video, audio and subtitle details.
+- **Split out.** On a file that was folded into the wrong movie, admins can press **Split out** to make it a movie of
+  its own. It stays apart after rescans; pick its title with **Fix match**. Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
 ## 0.26.0 (2026-11-28)
 
 ### Added
