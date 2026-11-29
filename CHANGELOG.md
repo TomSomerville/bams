@@ -3,6 +3,14 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.27.2 (2026-11-28)
+
+### Added
+- **A movie's file name and folder on its page.** The details box under the buttons now starts with the file's name
+  and where it is in the library, also for movies with just one file.
+
+Update the server only: the TV and Android apps aren't affected.
+
 ## 0.27.1 (2026-11-28)
 
 ### Fixed
