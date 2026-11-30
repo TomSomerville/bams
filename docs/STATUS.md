@@ -398,7 +398,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   subtitles, picture-in-picture), music in a Media3 session (screen off, lock screen); where you stopped is sent to
   the server when it's reached. Build: `android/README.md`.
 
-### iPad app (`ios/`, 0.3.1, not on a release yet)
+### iPad app (`ios/`, 0.3.1, release 0.28.0)
 - iPadOS 15+ (tested: the owner's iPad Air 2 on 15.8.8, installed with TrollStore). Online: the server's web UI in a
   WKWebView (`window.bamsApp`), video full screen through the app, Settings → This iPad (version, servers and
   addresses). No server in reach: the app's own Servers page with "Go online" (`web/src/phone/`, `IpadApp`). No downloads.
@@ -451,8 +451,7 @@ Roughly in priority order:
    the offline video player uses Android's controls, not the web player's look.
 12. **iPad app leftovers:** no downloads (options in `docs/IOS-PLAN.md` §9); tried only on the owner's iPad Air 2;
    the fireplace doesn't keep the iPad's screen awake (the app has no `keepAwake`); main's newer phone-page changes
-   (full-screen music player, play queue) are Android-only pages the iPad never shows; no first release with the IPA
-   yet (run the iPad app workflow with the release tag).
+   (full-screen music player, play queue) are Android-only pages the iPad never shows.
 11. **Holiday / account switching leftovers:** holidays are a fixed list (no admin-added ones); episodes match by
    words only (TMDB keywords are fetched for movies); setting a title's holidays by hand is web-only; the TV apps
    (Samsung, Fire TV) have no account switching; the Unidentified filter is
@@ -493,7 +492,7 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
-### 2026-11-30: iPad app (iPad 0.3.1; the server part ships with the next release)
+### 2026-11-30: iPad app (release 0.28.0, iPad 0.3.1)
 - **What / why:** owner (11-05): an app for their iPad Air 2 (iPadOS 15.8.8) with the Android app's features, no Mac and
   no Apple developer account; downloads dropped by the owner. Built in steps, each signed off on the iPad
   (`docs/IOS-PLAN.md` §8 has every step's results): 0 tool chain (TrollStore via TrollRestore from Linux, CI build);
