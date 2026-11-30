@@ -20,7 +20,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: media.bams.ios
         PRODUCT_NAME: BAMS
         # the app's version: bump it for every IPA handed to the owner (as android/gradle.properties bamsVersion)
-        MARKETING_VERSION: "0.2.0"
+        MARKETING_VERSION: "0.2.1"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "5.0"

@@ -43,6 +43,8 @@ final class Music {
     private var items: [ObjectIdentifier: Int] = [:]   // AVPlayerItem -> index in `list`
     private var itemStatus: [NSKeyValueObservation] = []
     private var artwork: (URL, MPMediaItemArtwork)?
+    /** the cover being fetched (once, not on every tick of the 1-second timer) */
+    private var artLoading: URL?
     private var timer: Timer?
     /** paused by an interruption (a call) while playing: resume when it ends, if iOS says so */
     private var wasPlaying = false
@@ -341,12 +343,13 @@ final class Music {
         ]
         if let d = duration { info[MPMediaItemPropertyPlaybackDuration] = d }
         if let a = t.art {
-            if let aw = artwork, aw.0 == a { info[MPMediaItemPropertyArtwork] = aw.1 } else { loadArt(a) }
+            if let aw = artwork, aw.0 == a { info[MPMediaItemPropertyArtwork] = aw.1 } else if artLoading != a { loadArt(a) }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     private func loadArt(_ url: URL) {
+        artLoading = url
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let data = data, let image = UIImage(data: data) else { return }
             let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }

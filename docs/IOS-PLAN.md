@@ -301,6 +301,11 @@ Each step ends with something to try on the iPad and the owner's sign-off. Docs 
      tracks, pausing for page video, state events.
    - The `music` feature in the shim.
    - The §7 server change for converted music.
+   **Done (2026-11-30, app 0.2.0, signed off by the owner on the iPad against the sandbox):** lock-screen controls,
+   song changes with the screen locked, the music bar's commands, converted songs (AIFF) through
+   `/audio?whole=1` (fetched with Range, kept in `cache/audio`) with seeking, video stops the music, headphones out
+   pause it. **TrollStore replaces the app on disk but leaves the old process running:** after an update, swipe the
+   app away before testing (the update prompt in step 3 must say so, or close the app itself).
 3. **Updates and releases.**
    - First the release workflow, so a real IPA is on a release.
    - Then the in-app update: download, SHA-256, hand the file to TrollStore. To try it, build an older version number:
