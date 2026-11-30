@@ -573,6 +573,7 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
 
     transcodes = hls.Transcodes(paths.transcode, transcode_limit)
     keyframes = hls.Keyframes(paths.cache / "keyframes")
+    audio_cache = stream.AudioCache(paths.cache / "audio")
     throttle = auth.Throttle()
     sec = security.Security(paths.security_db, paths.db)
     sec.load_policy()
@@ -2573,9 +2574,14 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         transcodes.close(sid)
 
     @app.get("/api/files/{file_id}/audio")
-    async def audio_file(file_id: int, t: float = Query(0, ge=0)):
+    async def audio_file(file_id: int, t: float = Query(0, ge=0), whole: bool = Query(False),
+                         end: float | None = Query(None, gt=0)):
         """Music in a format browsers can't play (ALAC, AIFF, WMA, APE, DSD...), converted to AAC (fragmented
-        MP4) or, when Settings say so, lossless FLAC, starting at `t` seconds. Seek = request again with ?t=."""
+        MP4) or, when Settings say so, lossless FLAC, starting at `t` seconds. Seek = request again with ?t=.
+
+        `whole`: converted completely first and sent as a file with its length and Range (seekable), for Apple's
+        player (the iPad app), which refuses a stream without them. `t`..`end` converts just that stretch (a CUE
+        track). Kept in the cache (`audio_cache`), so asking again is instant."""
         con = connect(paths.db)
         try:
             p, _ = _file_path(con, file_id)
@@ -2584,7 +2590,16 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         finally:
             con.close()
         audio = (jload(row["probe"]) or {}).get("audio") or [{}]
-        return _pipe(stream.audio_cmd, (p, t, audio[0], out), "audio/flac" if out == "flac" else "audio/mp4")
+        media_type = "audio/flac" if out == "flac" else "audio/mp4"
+        if whole:
+            if not stream.ffmpeg_path():
+                raise HTTPException(503, "The server can't convert music: FFmpeg wasn't found.")
+            try:
+                f = await anyio.to_thread.run_sync(audio_cache.get, file_id, p, audio[0], out, t, end)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+                raise HTTPException(500, str(e)) from None
+            return FileResponse(f, media_type=media_type, headers={"cache-control": "no-store"})
+        return _pipe(stream.audio_cmd, (p, t, audio[0], out), media_type)
 
     def _pipe(make_cmd, args: tuple, media_type: str, on_start=None) -> StreamingResponse:
         """Run FFmpeg and stream its stdout; it's killed as soon as the client goes away."""

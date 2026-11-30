@@ -854,6 +854,68 @@ def audio_cmd(path: Path, start: float, audio: dict | None = None, output: str =
     return cmd
 
 
+def audio_file_cmd(path: Path, dest: Path, start: float = 0.0, end: float | None = None, audio: dict | None = None,
+                   output: str = "aac") -> list[str]:
+    """`audio_cmd`'s conversion written whole to `dest` (an .m4a with its index at the front, or a .flac): for players
+    that refuse a stream with no length and no Range, like Apple's (the iPad app). `start`..`end` (seconds) converts
+    just that stretch: a CUE track."""
+    cmd = audio_cmd(path, start, audio, output)
+    cmd = cmd[:cmd.index("-map_metadata")]
+    if end is not None and end > start:
+        cmd += ["-t", f"{end - start:.3f}"]
+    cmd += ["-map_metadata", "-1"]
+    cmd += ["-f", "flac"] if output == "flac" else ["-f", "mp4", "-movflags", "+faststart"]
+    return cmd + ["-y", str(dest)]
+
+
+class AudioCache:
+    """Whole converted songs (`audio_file_cmd`) in the data dir's cache, made once and kept until the folder passes
+    `limit` bytes (the oldest go first). Two requests for the same song wait for one conversion."""
+
+    def __init__(self, folder: Path, limit: int = 1_000_000_000):
+        self.folder = folder
+        self.limit = limit
+        self._lock = threading.Lock()
+        self._making: dict[str, threading.Lock] = {}
+
+    def get(self, file_id: int, path: Path, audio: dict | None, output: str, start: float = 0.0,
+            end: float | None = None) -> Path:
+        st = path.stat()
+        stretch = f"{start:.3f}-{end:.3f}" if end else f"{start:.3f}-"
+        key = f"{file_id}-{st.st_size}-{st.st_mtime_ns}-{output}-{stretch}"
+        dest = self.folder / (key + (".flac" if output == "flac" else ".m4a"))
+        with self._lock:
+            making = self._making.setdefault(key, threading.Lock())
+        with making:
+            if dest.exists():
+                os.utime(dest)  # recently played: kept longer
+                return dest
+            self.folder.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name("part-" + dest.name)
+            r = subprocess.run(audio_file_cmd(path, tmp, start, end, audio, output), capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=900,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+            if r.returncode != 0 or not tmp.exists():
+                tmp.unlink(missing_ok=True)
+                raise RuntimeError(f"FFmpeg couldn't convert it: {r.stderr.decode(errors='replace').strip()[-300:]}")
+            tmp.replace(dest)
+        with self._lock:
+            self._making.pop(key, None)
+        self._trim(keep=dest)
+        return dest
+
+    def _trim(self, keep: Path) -> None:
+        files = sorted((f for f in self.folder.iterdir() if f.is_file() and not f.name.startswith("part-")),
+                       key=lambda f: f.stat().st_mtime)
+        total = sum(f.stat().st_size for f in files)
+        for f in files:
+            if total <= self.limit:
+                break
+            if f != keep:
+                total -= f.stat().st_size
+                f.unlink(missing_ok=True)
+
+
 def spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, cwd=cwd,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)

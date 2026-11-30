@@ -34,6 +34,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate 
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0x0f / 255, green: 0x12 / 255, blue: 0x16 / 255, alpha: 1)
         bridge.controller = self
+        Music.shared.changed = { [weak self] in self?.bridge.event("music", Music.shared.state()) }
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -165,6 +166,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate 
     func videoFullscreen(_ on: Bool) {
         guard on != videoFull else { return }
         videoFull = on
+        Music.shared.videoPlaying = on  // the page's video stops the music (Android: audio focus)
         topToSafeArea?.isActive = !on
         topToView?.isActive = on
         setNeedsStatusBarAppearanceUpdate()

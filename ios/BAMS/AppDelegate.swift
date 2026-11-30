@@ -9,9 +9,9 @@ enum App {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
 
-    /** What the app can do, for the page (`window.bamsApp.features`, web/src/android.ts). Grows with the app: "music"
-     *  comes with Apple's music player (plan step 2). */
-    static let features = ["fullscreen"]
+    /** What the app can do, for the page (`window.bamsApp.features`, web/src/android.ts): the web player's video
+     *  full screen through the app, and music in the app's own player (Music.swift). */
+    static let features = ["fullscreen", "music"]
 
     static var userAgent: String { "BAMS-iOS/\(version)" }
 

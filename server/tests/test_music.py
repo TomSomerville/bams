@@ -231,6 +231,17 @@ def test_real_album_tags_cover_playback_and_media_untouched(tmp_path):
         for t in (0, 1.5):
             r = c.get(f"/api/files/{tracks[1]['file_id']}/audio?t={t}")
             assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4" and b"ftyp" in r.content[:16]
+        # whole, for Apple's player (the iPad app): a file with its length, its index first, Range; a stretch of it
+        # (a CUE track) on its own; the second request comes from the cache
+        fid = tracks[1]["file_id"]
+        r = c.get(f"/api/files/{fid}/audio?whole=1")
+        assert r.status_code == 200 and int(r.headers["content-length"]) == len(r.content) > 1000
+        assert b"ftyp" in r.content[:16] and 0 < r.content.find(b"moov") < r.content.find(b"mdat")
+        ranged = c.get(f"/api/files/{fid}/audio?whole=1", headers={"range": "bytes=0-99"})
+        assert ranged.status_code == 206 and ranged.content == r.content[:100]
+        part = c.get(f"/api/files/{fid}/audio?whole=1&t=1&end=3")
+        assert part.status_code == 200 and 0 < len(part.content) < len(r.content)
+        assert len(list((paths.cache / "audio").glob("*.m4a"))) == 2
         assert c.get(tracks[0]["playback"]["url"]).status_code == 200
 
         assert c.get(f"/api/items?kind=album,track&q=Second").json()[0]["kind"] == "track"

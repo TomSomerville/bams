@@ -100,7 +100,23 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "info": done(["version": App.version, "platform": "ios"])
         case "openServers": controller?.showApp("servers"); done(nil)
         case "videoFullscreen": controller?.videoFullscreen(m["on"] as? Bool ?? false); done(nil)
-        case "musicState": done(["ready": false])  // Apple's music player comes in step 2 (no "music" feature yet)
+        // the app's music player, for music streamed from the page's server(s) (lock screen, screen locked)
+        case "musicStream":
+            let items = m["items"] as? [[String: Any]] ?? []
+            let bad = items.contains { t in
+                ["url", "fallback", "art"].contains { k in
+                    guard let v = t[k] as? String else { return false }
+                    return !v.hasPrefix("http://") && !v.hasPrefix("https://")
+                }
+            }
+            if bad { return fail("Only server addresses can be streamed.") }
+            Music.shared.stream(items, at: (m["index"] as? NSNumber)?.intValue ?? 0)
+            done(nil)
+        case "musicCmd":
+            Music.shared.command(m["cmd"] as? String ?? "", (m["value"] as? NSNumber)?.doubleValue,
+                                 (m["to"] as? NSNumber)?.intValue)
+            done(nil)
+        case "musicState": done(Music.shared.state())
         default:
             guard ownPage else { return fail("Not allowed here.") }
             ownPageMessage(type, m, done: done, fail: fail, later: later)
