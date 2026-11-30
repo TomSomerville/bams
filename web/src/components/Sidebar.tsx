@@ -9,7 +9,7 @@ import { listName } from "../homeRows";
 import Icon from "./Icon";
 import { AccountsButton } from "./Accounts";
 import { useReorder } from "./useReorder";
-import { appApi, inApp } from "../android";
+import { appApi, appDownloads } from "../android";
 
 export default function Sidebar() {
   const { user, prefs } = useAuth();
@@ -79,7 +79,7 @@ export default function Sidebar() {
       </div>
 
       <div className="nav-group bottom">
-        {inApp && (  // the Android app's own screen: what's on this phone, playable with no connection
+        {appDownloads && (  // the Android app's own screen: what's on this phone, playable with no connection
           <button type="button" className="nav-item" onClick={() => { appApi.openDownloads().catch(() => {}); }}>
             <Icon name="download" /> <span>Downloads</span>
           </button>

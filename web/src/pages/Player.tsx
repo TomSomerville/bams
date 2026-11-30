@@ -693,9 +693,15 @@ function Player({ id }: { id: string }) {
             const v = e.currentTarget;
             v.playbackRate = rate;
             v.muted = muted;  // a new stream's element keeps the viewer's mute (or the browser's refusal)
-            if (v.videoWidth === 0)
-              toTranscode(`This browser can play the sound but not the ${pb?.video_codec ?? ""} video of this file, and the server can't convert it (no FFmpeg).`);
-            else if (mode === "file" && startAt.current) {  // resuming, or back to the original file mid-way
+            // No picture: the browser can't decode the video, only the sound. Not asked of HLS (the server's own
+            // H.264), and asked again a moment later: iPadOS 15's WebKit reports a width of 0 here at first
+            // even when the picture comes.
+            if (v.videoWidth === 0) {
+              if (!useHls) window.setTimeout(() => {
+                if (v.isConnected && v.videoWidth === 0 && v.readyState >= 1)
+                  toTranscode(`This browser can play the sound but not the ${pb?.video_codec ?? ""} video of this file, and the server can't convert it (no FFmpeg).`);
+              }, 1500);
+            } else if (mode === "file" && startAt.current) {  // resuming, or back to the original file mid-way
               v.currentTime = startAt.current;
               startAt.current = 0;
             }

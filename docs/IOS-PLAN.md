@@ -270,6 +270,22 @@ Each step ends with something to try on the iPad and the owner's sign-off. Docs 
    - **Owner's choice afterwards:** if the page's own player covers it fully (lock screen, next song with the screen
      locked, headphone buttons), keep music in the page and drop step 2 for a smaller app. Otherwise use Apple's player,
      as planned and as on Android.
+   **Results (2026-11-30, iPad Air 2 on 15.8.8, test app from GitHub Actions, sandbox server 0.21.0):**
+   - TrollStore installed with TrollRestore from Linux. TrollRestore (Oct 2024) needs the pymobiledevice3 of its day
+     (4.14.16, in its own venv); today's version no longer has `cli_common.Command`.
+   - CI built the test app on the first try; TrollStore installed it from a link. The web UI runs in the app, the app's
+     own request reaches the LAN server, and the page's console reaches the iPad's log.
+   - **The page's own player isn't enough:** no lock-screen controls, and the next song didn't play with the screen
+     locked. So step 2 (Apple's player) stays.
+   - **Apple's player works fully** with media-ticket links: originals (MP3, FLAC, M4A) play with the screen locked,
+     lock-screen pause/play/next work, and it moves on to the next song.
+   - **The live music conversion fails** in Apple's player, as feared: `CoreMediaErrorDomain -12939 "byte range and
+     no content length - error code is 200"`. The §7 server change is needed (step 2).
+   - **A web player bug** (step 1): an MKV falls back to the server's HLS conversion, which plays, but at
+     `loadedmetadata` this WebKit still reports `videoWidth` 0, so `Player.tsx` shows "can play the sound but not the
+     video… (no FFmpeg)" over a playing video. Check the picture later, and never blame FFmpeg in conversion mode.
+   - The page's full-screen button does nothing on iOS 15 (it calls the unprefixed `requestFullscreen`); the app's
+     own full screen (`videoFullscreen`) replaces it.
 1. **The app online.**
    - Servers (add, several addresses, last first), the Start page, the "Can't reach" page with Go online.
    - The bridge, shared sign-in, links, full screen, fresh history per switch, crash reload, the console in the log, the

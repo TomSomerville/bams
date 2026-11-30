@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Route, Routes } from "react-router-dom";
-import { app, DOWNLOADS_CHANGED } from "../android";
+import { app, appDownloads, DOWNLOADS_CHANGED } from "../android";
 import { Poster } from "../components/Art";
 import Icon from "../components/Icon";
 import { fmtClock } from "../format";
@@ -68,7 +68,7 @@ function Banner() {
   return (
     <div className="config-banner phone-banner" role="status">
       <Icon name="alert" size={18} />
-      <span>{lost ? <>Can't reach <strong>{lost}</strong>. </> : "No server in reach. "}Your downloads play from this phone.</span>
+      <span>{lost ? <>Can't reach <strong>{lost}</strong>. </> : "No server in reach. "}{appDownloads ? "Your downloads play from this phone." : "BAMS opens it as soon as it answers."}</span>
     </div>
   );
 }
@@ -151,7 +151,40 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/** The iPad app's pages: no downloads, so only the start page and the server list (with the banner when no server
+ *  answers). The app opens #/start, #/servers or #/offline. */
+function IpadApp() {
+  const base = import.meta.env.BASE_URL;
+  return (
+    <Routes>
+      <Route path="/start" element={<StartPage />} />
+      <Route path="*" element={
+        <div className="shell">
+          <nav className="sidebar">
+            <NavLink to="/servers" className="brand" aria-label="Servers">
+              <img src={`${base}brand/bams-wordmark.png`} alt="BAMS — Bad Ass Media Server" />
+            </NavLink>
+            <NavLink to="/servers" className="brand-icon" aria-label="Servers"><img src={`${base}brand/bams-icon.png`} alt="" /></NavLink>
+            <div className="nav-group">
+              <NavLink to="/servers" className="nav-item"><Icon name="server" /> <span>Servers</span></NavLink>
+            </div>
+          </nav>
+          <div className="main">
+            <Banner />
+            <ServersPage />
+          </div>
+        </div>
+      } />
+    </Routes>
+  );
+}
+
 export default function App() {
+  if (!appDownloads) return <IpadApp />;
+  return <AndroidApp />;
+}
+
+function AndroidApp() {
   const [lib, setLib] = useState<Library | null>(null);
   const [music, setMusic] = useState<MusicState>({ ready: false });
   const reload = useCallback(() => {

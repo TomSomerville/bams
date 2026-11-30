@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { appApi, DOWNLOADS_CHANGED, inApp, type AppInfo } from "../android";
+import { appApi, appDownloads, DOWNLOADS_CHANGED, inApp, type AppInfo } from "../android";
 import { useAuth } from "../auth";
 import { fmtSize } from "../format";
 import Icon from "./Icon";
 
-/** The Android app's own settings (android.ts): where downloads go (the phone or an SD card), Wi-Fi only, and the
- *  way to the Downloads screen and the app's server list. Kept on the phone, not on the server. */
+/** The app's own settings (android.ts), kept on the device, not on the server. Android: where downloads go (the phone
+ *  or an SD card), Wi-Fi only, the Downloads screen. Both apps: the version and the app's server list. */
 export function PhoneSettings() {
   const { user } = useAuth();
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -19,6 +19,24 @@ export function PhoneSettings() {
   }, []);
   if (!inApp) return null;
   const set = (p: Promise<AppInfo>) => p.then(setInfo).catch((e) => setErr(e.message));
+  const servers = (
+    <div className="key-row">
+      <button className="btn small ghost" onClick={() => { appApi.openServers().catch(() => {}); }}>
+        <Icon name="server" size={16} /> Servers and addresses
+      </button>
+      <span className="muted">Add another server, or this one's address away from home.</span>
+    </div>
+  );
+
+  if (!appDownloads) {  // the iPad app: no downloads
+    return (
+      <section className="lib-card settings-card" id="phone">
+        <div className="lib-head"><h3>BAMS for iPad{info && ` ${info.version}`}</h3></div>
+        {servers}
+        {err && <p className="key-msg bad">{err}</p>}
+      </section>
+    );
+  }
 
   return (
     <section className="lib-card settings-card" id="phone">
@@ -53,12 +71,7 @@ export function PhoneSettings() {
           <p className="muted">Downloads take {fmtSize(info.used)} · BAMS for Android {info.version}</p>
         </>
       )}
-      <div className="key-row">
-        <button className="btn small ghost" onClick={() => { appApi.openServers().catch(() => {}); }}>
-          <Icon name="server" size={16} /> Servers and addresses
-        </button>
-        <span className="muted">Add another server, or this one's address away from home.</span>
-      </div>
+      {servers}
       {err && <p className="key-msg bad">{err}</p>}
     </section>
   );

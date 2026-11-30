@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { useAuth } from "../auth";
 import {
-  appApi, downloadKey, DOWNLOADS_CHANGED, inApp, unplayableAudio, type AppInfo, type DownloadState,
+  appApi, appDownloads, downloadKey, DOWNLOADS_CHANGED, unplayableAudio, type AppInfo, type DownloadState,
 } from "../android";
 import { appServer, useScope } from "../servers";
 import Icon from "./Icon";
@@ -15,7 +15,7 @@ let infoAsked: Promise<AppInfo> | null = null;
 export function useAppInfo(): AppInfo | null {
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
-    if (!inApp) return;
+    if (!appDownloads) return;
     infoAsked ??= appApi.info();
     infoAsked.then(setInfo).catch(() => { infoAsked = null; });
   }, []);
@@ -26,7 +26,7 @@ export function useAppInfo(): AppInfo | null {
 function useDownloadState(rid: number | null, key: string): DownloadState | null {
   const [state, setState] = useState<DownloadState | null>(null);
   const ask = useCallback(() => {
-    const server = inApp ? appServer(rid) : null;
+    const server = appDownloads ? appServer(rid) : null;
     if (!server) return;
     appApi.status(server, [key]).then((r) => setState(r[key] ?? null)).catch(() => {});
   }, [rid, key]);
@@ -66,7 +66,7 @@ export function DownloadButton({ kind = "item", id, title, what = "", audio, sma
   const [asking, setAsking] = useState<"remove" | "audio" | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // this server says whether we may; another server answers when the app asks it
-  if (!inApp || (rid === null && !user.can_download) || (rid !== null && !remote?.signed_in)) return null;
+  if (!appDownloads || (rid === null && !user.can_download) || (rid !== null && !remote?.signed_in)) return null;
 
   const server = appServer(rid);
   const path = { item: `/api/items/${id}/download`, playlist: `/api/playlists/${id}/download`,

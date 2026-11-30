@@ -1,0 +1,7 @@
+# made in CI: the bundled pages (web/dist-app), the generated Xcode project, build output
+BAMS/app/
+BAMS/Info.plist
+*.xcodeproj/
+build/
+ipa/
+*.ipa

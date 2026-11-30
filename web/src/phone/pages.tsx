@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { app } from "../android";
+import { app, appDownloads } from "../android";
 import { Backdrop, Poster } from "../components/Art";
 import Icon from "../components/Icon";
 import { fmtClock, fmtLength, fmtRuntime, fmtSize, plural, sxe } from "../format";
@@ -108,7 +108,7 @@ function Empty() {
 }
 
 /** The app's version, at the bottom of Downloads (which build is on the phone), and its update (Updater.kt). */
-function AppUpdate() {
+export function AppUpdate() {
   const [v, setV] = useState<string | null>(null);
   const [update, setUpdate] = useState<{ version: string; size: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,7 +135,7 @@ function AppUpdate() {
       {update ? <button className="btn small primary" disabled={busy} onClick={install}>
         {busy ? "Downloading…" : `Update to ${update.version} (${fmtSize(update.size)})`}</button>
         : <button className="btn small ghost" disabled={busy} onClick={look}>Check for updates</button>}
-      <span className="muted">BAMS for Android {v}</span>
+      <span className="muted">BAMS for {appDownloads ? "Android" : "iPad"} {v}</span>
       {note && <p className="muted fine-print">{note}</p>}
     </div>
   );
@@ -578,7 +578,7 @@ export function ServersPage() {
               </button>
               {removing === s.id ? (
                 <span className="confirm">
-                  Forget {s.name}? Its downloads stay on the phone.
+                  Forget {s.name}?{appDownloads && " Its downloads stay on the phone."}
                   <button className="btn ghost small danger" onClick={() => app("removeServer", { id: s.id }).then(() => { setRemoving(null); load(false); })}>Forget</button>
                   <button className="btn ghost small" onClick={() => setRemoving(null)}>Cancel</button>
                 </span>
@@ -587,6 +587,7 @@ export function ServersPage() {
           </section>
         ))}
       </div>
+      {!appDownloads && <AppUpdate />}
     </div>
   );
 }

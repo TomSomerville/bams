@@ -1,0 +1,46 @@
+# BAMS for iPad (docs/IOS-PLAN.md). XcodeGen makes the Xcode project from this in CI (.github/workflows/ios-app.yml),
+# so there's no Xcode project file in git. BAMS/app is web/dist-app (`npm run build:app`), copied in by the workflow.
+name: BAMS
+options:
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  BAMS:
+    type: application
+    platform: iOS
+    sources:
+      - path: BAMS
+        excludes: ["app/**", "*.entitlements"]
+      - path: BAMS/app
+        type: folder
+        buildPhase: resources
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: media.bams.ios
+        PRODUCT_NAME: BAMS
+        # the app's version: bump it for every IPA handed to the owner (as android/gradle.properties bamsVersion)
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: BAMS/Info.plist
+      properties:
+        CFBundleDisplayName: BAMS
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        # servers are often plain http, also by public name. Nothing else in here: next to …InWebContent, …ForMedia or
+        # NSAllowsLocalNetworking, iOS ignores it
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: BAMS talks to your BAMS server on your home network.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
