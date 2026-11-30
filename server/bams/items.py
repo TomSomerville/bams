@@ -110,6 +110,24 @@ def cleanup_orphans(con: sqlite3.Connection, lib_id: int) -> int:
     return n
 
 
+TITLE_FILES = """WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT i.id FROM items i JOIN t ON i.parent_id=t.id)
+                 SELECT DISTINCT f.id, f.rel_path, f.root_id, f.library_id, lr.path root FROM t
+                 JOIN file_items fi ON fi.item_id=t.id JOIN files f ON f.id=fi.file_id
+                 JOIN library_roots lr ON lr.id=f.root_id"""
+
+
+def missing_files(con: sqlite3.Connection, title_id: int) -> list[sqlite3.Row]:
+    """The files of a movie or show (all its episodes) the last scan didn't find."""
+    return con.execute(TITLE_FILES + " WHERE f.available=0 ORDER BY f.rel_path", (title_id,)).fetchall()
+
+
+def remove_files(con: sqlite3.Connection, lib_id: int, file_ids: list[int]) -> int:
+    """Forget files that are gone from disk, then the movies/episodes (seasons, shows) left without a file.
+    Only BAMS's records: call it for files checked to be gone. Call inside a transaction. Returns items removed."""
+    con.executemany("DELETE FROM files WHERE id=? AND library_id=?", [(f, lib_id) for f in file_ids])
+    return cleanup_orphans(con, lib_id)
+
+
 def merge_titles(con: sqlite3.Connection, keep: int, drop: int) -> None:
     """Fold `drop` into `keep` (same TMDB title found under two folder names)."""
     kind = con.execute("SELECT kind FROM items WHERE id=?", (keep,)).fetchone()["kind"]

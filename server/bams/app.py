@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import mimetypes
 import os
+import random
 import socket
 import sqlite3
 import subprocess
@@ -25,12 +27,13 @@ from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import auth, fsbrowse, hls, identify, library, matcher, music_match, probe, readonly, stream, subtitles, watch
+from . import auth, duplicates, fsbrowse, hls, identify, library, matcher, music_match, probe, readonly, stream, subtitles, watch
 from . import devices, holidays, music, netflow, opensubtitles, security, updates, user_playlists
+from . import items as item_graph
 from .config import VERSION, Paths
 from .db import Tx, connect, get_setting, jdump, jload, migrate, set_setting
 from .jobs import Scheduler, language, music_lookup_enabled, tmdb_client
-from .musicbrainz import MusicBrainz, MusicLookupError
+from .musicbrainz import ListenBrainzRefused, MusicBrainz, MusicLookupError
 from .parse import guess, parse_episode, parse_movie, title_folder
 from .tmdb import InvalidKey, Tmdb, TmdbError, key_kind
 
@@ -57,9 +60,13 @@ def _img(rel: str | None) -> str | None:
 
 # Item rows plus how many children they have (seasons of a show, episodes of a season, albums of an
 # artist, tracks of an album), their parent's title (an album's artist), and for an artist without an
-# image of their own, the cover of their earliest album.
+# image of their own, the cover of their earliest album. Albums say whether they're singles, artists how many
+# singles they have (music.single_sql).
 ITEM_SELECT = """SELECT items.*, (SELECT COUNT(*) FROM items c WHERE c.parent_id = items.id) AS child_count,
     (SELECT p.title FROM items p WHERE p.id = items.parent_id) AS parent_title,
+    CASE WHEN items.kind = 'album' THEN """ + music.single_sql("items") + """ END AS single,
+    CASE WHEN items.kind = 'artist' THEN (SELECT COUNT(*) FROM items sa WHERE sa.parent_id = items.id
+        AND sa.kind = 'album' AND """ + music.single_sql("sa") + """) END AS single_count,
     CASE WHEN items.kind = 'artist' AND items.poster IS NULL THEN
         (SELECT a.poster FROM items a WHERE a.parent_id = items.id AND a.poster IS NOT NULL
          ORDER BY a.year IS NULL, a.year LIMIT 1) END AS fallback_poster
@@ -80,6 +87,12 @@ def item_summary(r: sqlite3.Row) -> dict:
     if r["kind"] in ("album", "track"):
         d.update(parent_id=r["parent_id"], parent_title=r["parent_title"] if "parent_title" in keys else None,
                  duration=r["duration"])
+    if r["kind"] == "album":
+        d["released"] = r["air_date"]  # 'YYYY-MM-DD' when known (music.fill_release_dates)
+    if r["kind"] == "album" and "single" in keys:
+        d["single"] = bool(r["single"])
+    if r["kind"] == "artist" and "single_count" in keys:
+        d["single_count"] = r["single_count"] or 0
     if r["kind"] == "track":
         d.update(track_number=r["track_number"], disc_number=r["disc_number"], artist=r["artist"])
     if r["kind"] == "season":
@@ -232,6 +245,11 @@ class IdentifyIn(BaseModel):
     episode_title: str | None = Field(None, max_length=300)
     edition: str | None = Field(None, max_length=100)
     tmdb_id: int | None = Field(None, ge=1)
+
+
+class SplitShowIn(BaseModel):
+    """Which of a show's names to split out (`show_names[].key` in its details)."""
+    key: str = Field(min_length=1, max_length=300)
 
 
 class LinkIn(BaseModel):
@@ -1191,13 +1209,43 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                 "last4": key[-4:] if key else None, "verified_at": get_setting(con, "tmdb_verified_at")}
 
     @app.get("/api/settings")
-    def get_settings(con=Depends(db)):
+    def get_settings(con=Depends(db), me=Depends(current_user)):
         return {"tmdb": _tmdb_status(con), "language": get_setting(con, "language", "en-US"),
                 "music_lookup": music_lookup_enabled(con), "music_output": music_output(con),
                 "autofill": identify.autofill_enabled(con),
                 "max_transcodes": int(get_setting(con, "max_transcodes", "0") or 0),
                 "max_transcodes_auto": auto_transcode_limit(), "watch": watch.thresholds(con),
-                "server_name": server_name(con), "opensubtitles": opensubtitles.status(con)}
+                "server_name": server_name(con), "opensubtitles": opensubtitles.status(con),
+                "listenbrainz": {**_listenbrainz_status(con), **({} if me["is_admin"] else {"user": None})}}
+
+    def _listenbrainz_status(con) -> dict:
+        token = get_setting(con, "listenbrainz_token")
+        return {"configured": bool(token), "last4": token[-4:] if token else None,
+                "user": get_setting(con, "listenbrainz_user") if token else None}
+
+    @app.put("/api/settings/listenbrainz-token", dependencies=ADMIN)
+    def put_listenbrainz_token(body: KeyIn, con=Depends(db)):
+        """The admin's own ListenBrainz token (Top Played Songs needs one). Checked with ListenBrainz first: a token it
+        calls invalid isn't saved; when it can't be reached the token is saved unchecked. Never returned."""
+        token = body.key.strip()
+        if not token or len(token) > 200 or any(c.isspace() for c in token):
+            raise HTTPException(400, "That doesn't look like a ListenBrainz token.")
+        try:
+            with MusicBrainz() as mb:
+                user = mb.listenbrainz_user(token)
+        except MusicLookupError:
+            user = ""
+        if user is None:
+            raise HTTPException(400, "ListenBrainz says this token isn't valid. Copy it again from listenbrainz.org/settings.")
+        set_setting(con, "listenbrainz_token", token)
+        set_setting(con, "listenbrainz_user", user or None)
+        return {**_listenbrainz_status(con), "checked": bool(user)}
+
+    @app.delete("/api/settings/listenbrainz-token", dependencies=ADMIN)
+    def delete_listenbrainz_token(con=Depends(db)):
+        set_setting(con, "listenbrainz_token", None)
+        set_setting(con, "listenbrainz_user", None)
+        return _listenbrainz_status(con)
 
     def os_client(con: sqlite3.Connection, key: str | None = None) -> opensubtitles.Client:
         """The OpenSubtitles API with this server's key, or `key` (409 when there's none). Tests set the transport."""
@@ -1454,10 +1502,12 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
 
     @app.get("/api/libraries/{lib_id}/items")
     def library_items(lib_id: int, sort: str = "title", kind: str | None = None, match_status: str | None = None,
-                      q: str | None = None, genre: str | None = None, limit: int = Query(500, le=5000), offset: int = 0,
-                      con=Depends(db), me=Depends(current_user)):
+                      q: str | None = None, genre: str | None = None, limit: int | None = Query(None, ge=1), offset: int = 0,
+                      duplicates_only: bool = Query(False, alias="duplicates"), con=Depends(db), me=Depends(current_user)):
         """Top-level items of a library: shows, movies, or (music, `kind=artist|album|track`) artists by default.
-        `genre`: a music library's artists with a track in that genre."""
+        `genre`: a music library's artists with a track in that genre. Without `limit`, every one: the web Library page
+        asks without one, and a default of 500 cut a big Movies library off partway through the alphabet.
+        `duplicates=true` (admins): only titles in Settings → Possible duplicates."""
         lib = library.get(con, lib_id)
         allowed = _LIB_KINDS[lib["type"]]
         if kind is not None and kind not in allowed:
@@ -1470,13 +1520,19 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         if q:
             where.append("title LIKE ?")
             args.append(f"%{q}%")
+        if duplicates_only:  # admins' Duplicates filter: this library's titles in Settings → Possible duplicates
+            if not me["is_admin"]:
+                raise HTTPException(403, "admins only")
+            ids = sorted(duplicates.title_ids(con))
+            where.append(f"id IN ({','.join('?' * len(ids)) or 'NULL'})")
+            args += ids
         if genre:
             if args[1] != "artist":
                 raise HTTPException(400, "only artists can be listed by genre")
             where.append(music.GENRE_ARTISTS)
             args += [lib_id, genre]
         rows = con.execute(f"{ITEM_SELECT} WHERE {' AND '.join(where)} ORDER BY {_SORTS.get(sort, _SORTS['title'])} "
-                           "LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+                           "LIMIT ? OFFSET ?", (*args, -1 if limit is None else limit, offset)).fetchall()
         return watch.annotate(con, me["id"], [item_summary(r) for r in rows])
 
     @app.get("/api/libraries/{lib_id}/genres")
@@ -1550,9 +1606,10 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
 
     @app.get("/api/holidays/{which}/items")
     def holiday_items(which: str, library: int | None = None, sort: str = Query("title", pattern="^(title|random)$"),
-                      limit: int = Query(500, ge=1, le=5000), con=Depends(db), me=Depends(current_user)):
+                      limit: int | None = Query(None, ge=1), con=Depends(db), me=Depends(current_user)):
         """The movies and episodes about a holiday (`which`: next, recent or a holiday id), every library or one;
-        by title (episodes under their show, in order) or at random (Home)."""
+        by title (episodes under their show, in order) or at random (Home). Without `limit`, every one (the holiday
+        page and the Library filter ask without one; a default of 500 cut them off)."""
         h, _ = _holiday_pick(which)
         ids = holidays.titles(con)[h.id]
         if not ids:
@@ -1564,7 +1621,7 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         order = "RANDOM()" if sort == "random" else (
             "COALESCE((SELECT sh.title FROM items se JOIN items sh ON sh.id=se.parent_id WHERE se.id=items.parent_id), "
             "title) COLLATE NOCASE, season_number, episode_number, title COLLATE NOCASE")
-        rows = con.execute(f"{ITEM_SELECT} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?", (*args, limit)).fetchall()
+        rows = con.execute(f"{ITEM_SELECT} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?", (*args, -1 if limit is None else limit)).fetchall()
         return watch.annotate(con, me["id"], _with_show(con, rows))
 
     @app.get("/api/holidays/{which}/random")
@@ -1577,6 +1634,82 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         items = _random_videos(con, "v.id IN (SELECT value FROM json_each(?)) AND v.kind=?",
                                (jdump(sorted(ids)), kind), limit, specials=True) if ids else []
         return {"type": "video", "items": items}
+
+    # -- Music Home (owner 2026-11-18): a music library's first tab on web, phone and TV
+    MUSIC_HOME_RECENT = 20      # albums in Recently Added
+    MUSIC_HOME_HOLIDAY_DAYS = 45  # holidays this close get a section of their songs
+
+    def _music_lib(con, lib_id: int) -> dict:
+        lib = library.get(con, lib_id)
+        if lib["type"] != "music":
+            raise HTTPException(400, "not a music library")
+        return lib
+
+    def _this_week() -> tuple[dt.date, dt.date, list[str]]:
+        """This calendar week (Sunday to Saturday) and its days as 'MM-DD' (29 February counts on 28 February's week
+        in other years)."""
+        today = holidays.today()
+        start = today - dt.timedelta(days=(today.weekday() + 1) % 7)
+        days = [start + dt.timedelta(days=i) for i in range(7)]
+        md = [d.strftime("%m-%d") for d in days]
+        if "02-28" in md and not any(d.month == 2 and d.day == 29 for d in days):
+            md.append("02-29")
+        return start, days[-1], md
+
+    def _home_albums(con, lib_id: int, section: str) -> list[sqlite3.Row]:
+        if section == "recent":
+            return con.execute(f"""{ITEM_SELECT} WHERE library_id=? AND kind='album'
+                                   ORDER BY added_at DESC, id DESC LIMIT ?""", (lib_id, MUSIC_HOME_RECENT)).fetchall()
+        _, _, md = _this_week()
+        return con.execute(f"""{ITEM_SELECT} WHERE library_id=? AND kind='album' AND air_date IS NOT NULL
+                               AND substr(air_date, 6, 5) IN ({','.join('?' * len(md))})
+                               ORDER BY substr(air_date, 6, 5), air_date DESC, title COLLATE NOCASE""",
+                           (lib_id, *md)).fetchall()
+
+    def _holiday_tracks(con, lib_id: int, holiday_id: str) -> list[int]:
+        ids = holidays.songs(con).get(holiday_id) or set()
+        if not ids:
+            return []
+        return [r[0] for r in con.execute("""
+            SELECT t.id FROM items t JOIN items al ON al.id=t.parent_id JOIN items ar ON ar.id=al.parent_id
+            WHERE t.library_id=? AND t.id IN (SELECT value FROM json_each(?))
+            ORDER BY ar.title COLLATE NOCASE, al.year, al.title COLLATE NOCASE, t.disc_number, t.track_number""",
+                                            (lib_id, jdump(sorted(ids))))]
+
+    @app.get("/api/libraries/{lib_id}/music-home")
+    def music_home(lib_id: int, con=Depends(db), me=Depends(current_user)):
+        """A music library's Home tab: the latest albums added (`recent`), albums first released this calendar week
+        in any year (`week`), and each holiday of the next weeks with its songs (`holidays`, a play queue each; only
+        holidays with songs here)."""
+        _music_lib(con, lib_id)
+        start, end, _ = _this_week()
+        out_holidays = []
+        for h, date in holidays.upcoming(holidays.today(), MUSIC_HOME_HOLIDAY_DAYS):
+            tracks = [t for t in _queue(con, _holiday_tracks(con, lib_id, h.id)) if t["available"]]
+            if tracks:
+                out_holidays.append({"id": h.id, "name": h.name, "date": date, "tracks": tracks})
+        return {
+            "recent": watch.annotate(con, me["id"], [item_summary(r) for r in _home_albums(con, lib_id, "recent")]),
+            "week": {"start": start, "end": end,
+                     "albums": watch.annotate(con, me["id"], [item_summary(r) for r in _home_albums(con, lib_id, "week")])},
+            "holidays": out_holidays,
+        }
+
+    @app.get("/api/libraries/{lib_id}/music-home/{section}/random")
+    def music_home_random(lib_id: int, section: str, limit: int = Query(1000, ge=1, le=5000), con=Depends(db)):
+        """Shuffle a Music Home section: every song of its albums (`recent`, `week`) or a holiday's songs (its id),
+        in random order."""
+        _music_lib(con, lib_id)
+        if section in ("recent", "week"):
+            albums = [r["id"] for r in _home_albums(con, lib_id, section)]
+            ids = [t for a in albums for t in user_playlists.track_ids(con, a)]
+        elif section in holidays.BY_ID:
+            ids = _holiday_tracks(con, lib_id, section)
+        else:
+            raise HTTPException(404, "no such section")
+        ids = list(dict.fromkeys(ids))
+        random.shuffle(ids)
+        return {"type": "music", "tracks": [t for t in _queue(con, ids[:limit]) if t["available"]]}
 
     @app.get("/api/items/{item_id}/holidays", dependencies=ADMIN)
     def item_holidays(item_id: int, con=Depends(db)):
@@ -1622,6 +1755,14 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                  }.get(r["kind"], "episode_number IS NULL, episode_number, title COLLATE NOCASE")  # unnumbered last
         d["children"] = [item_summary(c) for c in con.execute(
             f"{ITEM_SELECT} WHERE parent_id=? ORDER BY {order}", (item_id,))]
+        if r["kind"] == "season":  # where each episode's file is (the show page's episode list)
+            where: dict[int, list[dict]] = {}
+            for f in con.execute("""SELECT fi.item_id, f.rel_path, f.available FROM files f
+                                    JOIN file_items fi ON fi.file_id=f.id JOIN items e ON e.id=fi.item_id
+                                    WHERE e.parent_id=? ORDER BY f.rel_path""", (item_id,)):
+                where.setdefault(f["item_id"], []).append({"path": f["rel_path"], "available": bool(f["available"])})
+            for c in d["children"]:
+                c["file_paths"] = where.get(c["id"], [])
         playable = r["kind"] in watch.PLAYABLE
         mo = music_output(con) if r["kind"] in MUSIC_KINDS else "aac"
         files_sql = """SELECT f.*, lr.path AS root FROM files f JOIN file_items fi ON fi.file_id=f.id
@@ -1634,6 +1775,17 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
             for f in d["files"]:
                 f["subtitles"] = opensubtitles.listing(con, f["id"], f["subtitles"])  # + downloaded, without copies
             d["opensubtitles"] = opensubtitles.api_key(con) is not None  # the player offers "Check OpenSubtitles"
+        if r["kind"] == "movie" and len(rows) > 1:  # several files: what each one's name says, which can be split out
+            split = duplicates.split_readings(con, item_id)
+            for f, row in zip(d["files"], rows):
+                f["name"] = duplicates.name_of(jload(row["parse"]))
+                f["split_ok"] = f["id"] in split
+                if f["id"] in split:  # the title it would get: its own name, or its folder's
+                    f["split_name"] = duplicates.name_of(split[f["id"]].to_dict())
+        if r["kind"] == "show":  # episodes found under several show names (folded together): admins can split one out
+            d["show_names"] = duplicates.show_names(con, item_id)
+        if r["kind"] in ("movie", "show"):  # files the last scan didn't find (admins can remove them on the page)
+            d["missing_files"] = len(item_graph.missing_files(con, item_id))
         watch.annotate(con, me["id"], [d, *d["children"], *d["ancestors"]])
         if r["kind"] == "episode":
             d["next_id"] = watch.next_episode(con, item_id)
@@ -1749,13 +1901,32 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         r = con.execute("SELECT kind, mbid FROM items WHERE id=?", (item_id,)).fetchone()
         if not r or r["kind"] != "artist":
             raise HTTPException(404, "no such artist")
+        token = get_setting(con, "listenbrainz_token")
+        refused = None  # "missing" / "refused": ListenBrainz wants a token (Settings -> Music)
         if r["mbid"] and music_lookup_enabled(con) and music.popular_stale(con, item_id):
-            with MusicBrainz() as mb:
-                recordings = mb.top_recordings(r["mbid"])
+            try:
+                with MusicBrainz() as mb:
+                    recordings = mb.top_recordings(r["mbid"], token)
+            except ListenBrainzRefused:
+                recordings, refused = None, "refused" if token else "missing"
             if recordings is not None:
                 music.store_popular(con, item_id, recordings)
         listens, total = music.top_tracks(con, item_id, limit)
-        return {"tracks": [{**t, "listens": listens[t["id"]]} for t in _queue(con, list(listens))], "total": total}
+        return {"tracks": [{**t, "listens": listens[t["id"]]} for t in _queue(con, list(listens))], "total": total,
+                "token": refused}
+
+    @app.get("/api/items/{item_id}/singles")
+    def artist_singles(item_id: int, con=Depends(db)):
+        """The songs of an artist's singles (music.single_sql) as a play queue, oldest single first; each carries its
+        single's `year`."""
+        r = con.execute("SELECT kind FROM items WHERE id=?", (item_id,)).fetchone()
+        if not r or r["kind"] != "artist":
+            raise HTTPException(404, "no such artist")
+        singles = music.single_ids(con, item_id)
+        year = {a["id"]: a["year"] for a in con.execute(
+            f"SELECT id, year FROM items WHERE id IN ({','.join('?' * len(singles))})", singles)} if singles else {}
+        ids = [t for a in singles for t in user_playlists.track_ids(con, a)]
+        return [{**t, "year": year.get(t["album_id"])} for t in _queue(con, ids)]
 
     def _queue(con, ids: list[int]) -> list[dict]:
         """Tracks as a play queue, in the order of `ids` (a playlist may repeat one). A track with several files
@@ -2155,6 +2326,64 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         out.sort(key=lambda x: (-x["files"], x["path"].casefold()))
         return {"folders": out[:20], "more": max(0, len(out) - 20)}
 
+    @app.get("/api/duplicates", dependencies=ADMIN)
+    def duplicates_report(con=Depends(db)):
+        """Settings → Possible duplicates: titles holding files found under different names (folded together on
+        matching), a film or episode with several files, one title in several libraries, same-named titles."""
+        return duplicates.report(con)
+
+    @app.post("/api/items/{item_id}/split", dependencies=ADMIN)
+    def split_show(item_id: int, body: SplitShowIn, con=Depends(db)):
+        """Take a show's episodes found under another show name (`show_names[].key` in its details) out as a show of
+        their own: never merged again, picked on TMDB with Fix match. Kept across rescans. → {item_id}."""
+        try:
+            with Tx(con):
+                new_id = duplicates.split_show(con, item_id, body.key)
+        except duplicates.SplitError as e:
+            raise HTTPException(409, str(e)) from None
+        log.info("Split show name %r of item %d out into its own show %d", body.key, item_id, new_id)
+        return {"item_id": new_id}
+
+    @app.post("/api/files/{file_id}/split", dependencies=ADMIN)
+    def split_file(file_id: int, con=Depends(db)):
+        """Take a file out of the movie it was merged into: it becomes a title of its own, named by the file and
+        never merged again (pick its TMDB title with Fix match). Kept across rescans. → {item_id}."""
+        try:
+            with Tx(con):
+                new_id = duplicates.split(con, file_id)
+        except duplicates.SplitError as e:
+            raise HTTPException(409, str(e)) from None
+        log.info("Split file %d out into its own movie %d", file_id, new_id)
+        return {"item_id": new_id}
+
+    @app.post("/api/items/{item_id}/remove-missing", dependencies=ADMIN)
+    def remove_missing(item_id: int, con=Depends(db)):
+        """Forget a movie's or show's files that are gone from disk (deleted on purpose), and the movie/episodes
+        left without a file. Scans never do this by themselves (a half-mounted share would empty a library), so
+        each file is checked again first: its library folder must be reachable and the file still not there.
+        Media folders are only read. → {removed (files), kept (back on disk), title_removed}."""
+        r = con.execute("SELECT kind, library_id FROM items WHERE id=?", (item_id,)).fetchone()
+        if not r or r["kind"] not in ("movie", "show"):
+            raise HTTPException(404, "no such show/movie")
+        rows = item_graph.missing_files(con, item_id)
+        if not rows:
+            return {"removed": 0, "kept": 0, "title_removed": False}
+        reachable: dict[str, bool] = {}
+        gone = []
+        for f in rows:  # disk first, outside any write
+            if f["root"] not in reachable:
+                reachable[f["root"]] = readonly.root_status(Path(f["root"]))["readable"]
+            if not reachable[f["root"]]:
+                raise HTTPException(409, f"The library folder {f['root']} can't be reached right now, so BAMS can't "
+                                         "tell whether the files are really gone. Try again when it's back.")
+            if not (Path(f["root"]) / f["rel_path"]).exists():
+                gone.append(f["id"])
+        with Tx(con):
+            item_graph.remove_files(con, r["library_id"], gone)
+        title_removed = not con.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone()
+        log.info("Removed %d missing file(s) of item %d%s", len(gone), item_id, " and the title" if title_removed else "")
+        return {"removed": len(gone), "kept": len(rows) - len(gone), "title_removed": title_removed}
+
     @app.get("/api/musicbrainz/search", dependencies=ADMIN)
     def musicbrainz_search(kind: str = Query(pattern="^(album|artist)$"), q: str = Query(min_length=1),
                            artist: str | None = None):
@@ -2269,8 +2498,20 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
                 files[t["file_id"]]["items"].append(t["id"])
         images: set[str] = set()
         _images_in([details, tracks or []], images)
+        # Music Home offline (owner 2026-11-18): each song's holidays, and those holidays' dates for years ahead
+        # (the phone can't work them out: Easter, Hanukkah, Lunar New Year)
+        calendar: dict[str, dict] = {}
+        if tracks:
+            songs = holidays.songs(con)
+            tracks = [{**t, "holidays": [h for h, ids in songs.items() if t["id"] in ids]} for t in tracks]
+            this_year = holidays.today().year
+            for hid in sorted({h for t in tracks for h in t["holidays"]}):
+                h = holidays.BY_ID[hid]
+                calendar[hid] = {"name": h.name, "dates": [d.isoformat() for y in range(this_year, this_year + 10)
+                                                           if (d := h.date(y))]}
         return {"root": root, "items": details, "tracks": tracks or [], "files": list(files.values()),
-                "images": sorted(images), "bytes": sum(f["size"] or 0 for f in files.values())}
+                "images": sorted(images), "bytes": sum(f["size"] or 0 for f in files.values()),
+                "holidays": calendar}
 
     @app.get("/api/items/{item_id}/download")
     def item_download(item_id: int, con=Depends(db), me=Depends(current_user)):
@@ -2453,8 +2694,9 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         p, info = await anyio.to_thread.run_sync(_probe_of, file_id)
         pr = info["probe"]
         vcodec = stream.plan(pr, info["parse"])["video_codec"]
+        split = await anyio.to_thread.run_sync(stream.audio_lags, p, audio, t)
         return _pipe(stream.remux_cmd, (p, t, vcodec, audio, _channels(pr, audio, ch),
-                                        _copy_audio(pr, audio, passthrough)), "video/mp4")
+                                        _copy_audio(pr, audio, passthrough), split), "video/mp4")
 
     @app.get("/api/files/{file_id}/transcode")
     async def transcode_file(file_id: int, t: float = Query(0, ge=0), audio: int = Query(0, ge=0, le=31),
@@ -2471,8 +2713,9 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
             transcodes.check()
         except hls.Busy as e:
             raise HTTPException(503, str(e)) from None
-        return _pipe(stream.transcode_cmd, (p, t, pr.get("video"), audio, None, h, _channels(pr, audio, ch), burn),
-                     "video/mp4", on_start=transcodes.add_pipe)
+        split = await anyio.to_thread.run_sync(stream.audio_lags, p, audio, t)
+        return _pipe(stream.transcode_cmd, (p, t, pr.get("video"), audio, None, h, _channels(pr, audio, ch), burn,
+                                            split), "video/mp4", on_start=transcodes.add_pipe)
 
     @app.post("/api/files/{file_id}/hls")
     def hls_start(file_id: int, body: HlsIn, con=Depends(db)):

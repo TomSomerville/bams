@@ -134,6 +134,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .hero-title { font-size: clamp(36px, 5vw, 64px); font-weight: 800; line-height: 1.02; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.5); }
 .hero-overview { margin: 0; line-height: 1.55; color: #d4d8e0; font-size: 16px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.missing-files { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 0; }
+.missing-files .key-msg { margin: 0; }
+.missing-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .hero-dots { position: absolute; right: var(--gutter); bottom: 18%; display: flex; gap: 8px; }
 .hero-dots button { width: 28px; height: 4px; border-radius: 2px; border: 0; background: rgba(255, 255, 255, 0.3); cursor: pointer; padding: 0; }
 .hero-dots button.on { background: var(--text); }
@@ -237,6 +240,18 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .tech dt { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .tech dd { margin: 0; font-weight: 600; font-size: 14px; }
 .tech-note { margin: 0; font-size: 13px; color: var(--muted); }
+.tech-files { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.tech-files .tech { margin: 0; }
+.tech-file { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: 13px; min-width: 0; }
+.tech-file-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+.tech-file code { color: var(--muted); overflow-wrap: anywhere; }
+.tech-file .key-msg { margin: 0; }
+.show-names .tech-file:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.ep-file { display: flex; align-items: center; gap: 6px; margin-top: 4px; min-width: 0; }
+.ep-file code { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.dup-actions { display: flex; align-items: center; gap: 12px; }
+.dup-note { margin: 0 0 6px; font-size: 13px; }
+.unrecognized-files > li code { overflow-wrap: anywhere; }
 
 .seasons { position: relative; padding: 40px var(--gutter) 0; }
 .season-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -256,6 +271,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 
 /* ---------- player ---------- */
 .player { position: fixed; inset: 0; background: #000; cursor: pointer; }
+/* stays from one episode to the next: it, not .player, is what goes full screen */
+.player-stage { position: fixed; inset: 0; background: #000; }
 .player.idle { cursor: none; }
 .player-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .player-center { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
@@ -481,6 +498,11 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .top-songs .section-head { margin: 0 0 14px; }
 .top-songs .section-head h2 { margin: 0; }
 .top-songs .music-credits { margin-top: 12px; }
+/* an artist's Singles: a song list under the albums, with its own Sort */
+.music-section.singles { padding-top: 0; }
+.singles .section-head { margin: 0 0 14px; }
+.singles .section-head h2 { margin: 0; }
+.singles .section-head .sort { margin-left: auto; }
 /* many genres stay in their own scrolling box, so the artists are right below them */
 .genre-list { max-height: 34vh; overflow-y: auto; }
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
@@ -569,6 +591,12 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
   .row-track { grid-auto-columns: 128px; }
   .row-track:has(.continue-card) { grid-auto-columns: 240px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 18px 12px; }
+  /* music (artists round, albums square): three to a row on a phone, small names (owner: four was too small, 0.24.3).
+     An artist's counts ("10 albums, 44 singles") wrap rather than being cut; an album's line stays one line. */
+  .grid:has(> .artist-card, > .album-card) { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 16px 10px; }
+  .artist-card .poster-title, .album-card .poster-title { margin-top: 6px; font-size: 12px; }
+  .artist-card .poster-sub, .album-card .poster-sub { font-size: 11px; }
+  .album-card .poster-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .detail-body { flex-direction: column; padding-top: 90px; gap: 20px; }
   .detail-poster { width: 150px; }
   /* episode rows: a smaller picture, the title on its own lines, then "S01E01 · 2005 · 24m" */
@@ -673,6 +701,39 @@ button.avatar { border: 0; cursor: pointer; color: #fff; font: inherit; font-wei
 .find-subs-list .match-text strong { overflow-wrap: anywhere; }
 .find-subs-list .tag { margin-left: 6px; }
 .find-subs-foot { padding: 0 18px 16px; margin-top: 4px; }
+/* Each part has a ceiling and scrolls inside it: many downloads tried used to push the search results out of the
+   dialog. If the screen is too short even for that (a phone on its side), the whole dialog scrolls. */
+.find-subs .modal { overflow-y: auto; }
+.find-subs-have { max-height: min(200px, 32vh); max-height: min(200px, 32dvh); overflow-y: auto; flex-shrink: 0; }
+.find-subs-list { min-height: 140px; }
+/* phones and short windows: smaller text and buttons, so more fits */
+@media (max-width: 720px), (max-height: 560px) {
+  .find-subs.modal-backdrop { padding: 8px; }
+  .find-subs .modal { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  .find-subs .modal-head { padding: 10px 14px 4px; }
+  .find-subs .modal-head h3 { font-size: 15px; }
+  .find-subs h3 .muted { font-size: 12px; }
+  .find-subs .picker-path { padding: 4px 14px; }
+  .find-subs .picker-path select { height: 32px; font-size: 13px; padding: 0 8px; }
+  .find-subs-have { padding: 2px 14px 0; font-size: 12px; }
+  .find-subs-row { gap: 6px; padding: 3px 0; }
+  .find-subs-row .btn.small { height: 28px; padding: 0 10px; font-size: 12px; }
+  .find-subs-list { padding: 0 6px; min-height: 120px; }
+  .find-subs-list button { padding: 6px 8px; font-size: 13px; }
+  .find-subs-list .match-overview { font-size: 11px; }
+  .find-subs-foot { padding: 0 14px 10px; font-size: 11px; }
+}
+/* a phone held upright: the name on its own line, the buttons under it */
+@media (max-width: 560px) {
+  .find-subs-row { flex-wrap: wrap; row-gap: 4px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .find-subs-row > span:first-child { flex-basis: 100%; }
+}
+/* a phone on its side: too short for two scrolling boxes, so the results take their full height and the whole
+   dialog scrolls (the downloads keep their own small box) */
+@media (max-height: 480px) {
+  .find-subs-have { max-height: 30dvh; }
+  .find-subs-list { min-height: 0; flex: 0 0 auto; overflow-y: visible; }
+}
 .skip-btn { display: inline-flex; align-items: center; gap: 1px; border-radius: 18px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .up-next { position: absolute; right: 32px; bottom: 120px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px; background: rgba(12, 12, 20, 0.92); border: 1px solid var(--border); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); cursor: default; }
 .player-video::cue { background: rgba(0, 0, 0, 0.62); color: #fff; font-family: inherit; font-size: 1.05em; line-height: 1.35; }
@@ -879,3 +940,88 @@ button.nav-item { background: none; border: 0; font: inherit; text-align: left; 
 .accounts-form { padding: 0 18px 18px; }
 .accounts-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .chip.shuffle-chip { display: inline-flex; align-items: center; gap: 6px; border-color: var(--violet); }
+.music-all { align-items: center; margin: -4px 0 18px; }  /* the phone's offline Music: Shuffle All */
+
+/* ---------- full-screen player (phones: tap the now-playing bar; components/FullPlayer.tsx) ---------- */
+.now-playing.np-tap { cursor: pointer; }
+html.fp-open, html.fp-open body { overflow: hidden; }
+.fp {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 14px; overflow: hidden;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 24px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  background: var(--bg); color: var(--text);
+}
+.fp > * { position: relative; }
+.fp-glow { position: absolute !important; inset: -15%; z-index: 0; pointer-events: none; }
+.fp-glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.3); opacity: 0.38; }
+.fp-glow::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(15, 18, 22, 0.25), var(--bg) 82%); }
+.fp-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
+.fp-head .icon-btn { width: 44px; height: 44px; }
+.fp-head-label { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.fp-art { flex: 1 1 auto; min-height: 120px; display: grid; place-items: center; container-type: size; }
+.fp-art-box {
+  width: min(100cqw, 100cqh, 560px); aspect-ratio: 1; border-radius: 12px; overflow: hidden;
+  background: var(--surface-2); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.fp-art-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fp-art-box .art-fallback { width: 100%; height: 100%; display: grid; place-items: center; font-size: 20px; padding: 16px; text-align: center; }
+.fp-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 560px; width: 100%; margin: 0 auto; }
+.fp-title { font-size: 22px; font-weight: 800; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fp-artist { font-size: 16px; font-weight: 600; color: var(--text); opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-album { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-title:hover, .fp-artist:hover, .fp-album:hover { text-decoration: underline; }
+.fp-quality { font-size: 12px; margin-top: 2px; }
+.fp-actions { display: flex; justify-content: flex-end; gap: 6px; max-width: 560px; width: 100%; margin: 0 auto; }
+.fp-actions .icon-btn { width: 44px; height: 44px; color: var(--muted); opacity: 1; }
+.fp-actions .icon-btn svg { width: 22px; height: 22px; }
+.fp-actions .icon-btn.active, .fp-actions .icon-btn:hover { color: var(--text); }
+.fp-seek { max-width: 560px; width: 100%; margin: 0 auto; }
+.fp-seek .timeline { width: 100%; height: 5px; }
+.fp-times { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fp-error { text-align: center; margin: 0; }
+.fp-controls { display: flex; align-items: center; justify-content: space-between; max-width: 420px; width: 100%; margin: 0 auto; }
+.fp-side { width: 44px; height: 44px; display: inline-block; }
+.fp-controls .icon-btn.fp-side { color: var(--muted); }
+.fp-controls .icon-btn.fp-side.active { color: var(--cyan); }
+.fp-skip { width: 56px; height: 56px; }
+.icon-btn.fp-play { width: 76px; height: 76px; background: var(--text); color: var(--bg); padding-left: 4px; }
+.icon-btn.fp-play[aria-label="Pause"] { padding-left: 0; }
+.fp-queue {
+  position: absolute !important; inset: 0; z-index: 2; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  background: rgba(15, 18, 22, 0.97); backdrop-filter: blur(12px);
+}
+.fp-queue-list { flex: 1; min-height: 0; overflow-y: auto; }
+.fp-queue ol { list-style: none; margin: 0; padding: 0; }
+.fp-queue li { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.fp-queue li .np-q-row { flex: 1; min-width: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px; cursor: pointer; color: inherit; }
+.fp-queue li .np-q-row.on .np-q-title { color: var(--cyan); }
+.fp-queue li .np-q-row .muted { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-height: 640px) { .fp { gap: 8px; } .fp-title { font-size: 18px; } .icon-btn.fp-play { width: 62px; height: 62px; } }
+
+/* the fireplace (components/Fireplace.tsx): a yule-log video over everything; its buttons and credit fade when idle */
+.fireplace { position: fixed; inset: 0; z-index: 120; background: #000; cursor: none; }
+.fireplace.shown { cursor: auto; }
+.fireplace video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fireplace-close, .fireplace-foot { opacity: 0; transition: opacity .6s; }
+.fireplace.shown .fireplace-close, .fireplace.shown .fireplace-foot { opacity: 1; }
+.fireplace-close {
+  position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px);
+  width: 48px; height: 48px; color: #fff; background: rgba(0, 0, 0, .45); border-radius: 50%;
+}
+.fireplace-foot {
+  position: absolute; left: 0; right: 0; bottom: 0; text-align: center; color: #fff; pointer-events: none;
+  padding: 40px 16px calc(env(safe-area-inset-bottom, 0px) + 14px); background: linear-gradient(transparent, rgba(0, 0, 0, .6));
+}
+.fireplace-song { font-size: 16px; text-shadow: 0 1px 3px #000; }
+.fireplace-song span { color: rgba(255, 255, 255, .8); }
+.fireplace-credit { font-size: 11px; color: rgba(255, 255, 255, .65); margin-top: 4px; }
+
+/* Music Home (pages/MusicHome.tsx): shelves inside a page, which has its own side padding */
+.music-home.rows { margin: 4px calc(-1 * var(--gutter)) 0; padding-bottom: 0; }
+.row-sub { color: var(--muted); font-size: 13px; font-weight: 600; }
+.row-actions { margin-left: auto; display: inline-flex; gap: 8px; }
+.row-head .btn.row-shuffle { align-self: center; }
+.music-home-empty { padding: 0 var(--gutter); margin: 0; }
+button.song-card { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.song-card.on .poster-title { color: var(--cyan); }
+.section-head .row-shuffle { margin-left: auto; }

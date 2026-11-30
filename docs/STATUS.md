@@ -1,7 +1,7 @@
 # BAMS: build status, requirements and decisions
 
 The hand-over document for anyone (human or Claude session) picking up the project.
-Last updated: **2026-11-02** (release 0.21.0).
+Last updated: **2026-11-18** (release 0.25.0, Android 0.2.11, TV apps 0.19.0).
 
 > **Several agents work on this repo, often at the same time, and none of them sees everything.** This file
 > (especially §8 **Work log**) and [CODEBASE.md](CODEBASE.md) are the shared memory between them. Before planning
@@ -187,6 +187,9 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 10-19 | **Unidentified filter is web only** (admins; reuses `match_status` + Fix match) | The TV apps have no Fix match screen; it's for fast identification at a computer |
 | 10-19 | **Quick account switching with no PIN/password** between accounts already signed in on that browser (web) or PC (theatre mode); at most 5; web keeps the others' tokens in an **HttpOnly cookie** (`bams_others`), never in page storage; signing out moves to the next account. Not on the Samsung/Fire TV apps | Owner chose "Nothing" for switching; the cookie keeps tokens out of reach of page scripts. Theatre mode already keeps its own bearer token in `bams.theatre.*` storage, so its other accounts live there too |
 | 10-22 | **The Fire TV app releases its player whenever it isn't in front** (rebuilt paused at the same place on return), and Dolby sound that won't start is retried **as AAC from the server before a full conversion** | A player only paused in the background held the TV's one Dolby output through a day of standby; it stayed stuck and every later Dolby video hung (sound never started) or was refused. Converting only the sound keeps the picture as-is and costs the server little |
+| 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
+| 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
+| 11-28 | **A wrongly merged movie file is split out by hand and stays apart** (`files.manual.apart`: its title is never folded into another and isn't searched on TMDB by itself; Fix match picks its title). Duplicates are only listed, never merged or removed automatically | Owner: a second film named like "Film – Something Else (2026)" vanished into "Film (2008)" (matching folds titles with one TMDB id). Searching again would find the other film's id again, so the split title waits for Fix match |
 | 10-19 | **No personal or machine-specific content in git** ([SECURITY-PRACTICES.md](SECURITY-PRACTICES.md)): the owner's machine details live in git-ignored `CLAUDE.local.md`; skills and `launch.json` are local only; `tools/privacy_check.py` runs as the pre-commit hook; commits use the GitHub no-reply email; history rewritten once to remove what had been committed | Owner's request, so the repo can be public |
 
 ## 4. Built so far
@@ -197,7 +200,8 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - **Read-only enforcement:** `readonly.py` (RO opener, walker, audit hook blocking ~25 write operations
   inside media roots). Verified on real data: a full scan changed 0 of 211 file attributes.
 - **Scanner:** walk → diff (size + mtime) → parse → link → probe. Detects moved/renamed files by
-  fingerprint (OpenSubtitles-style hash) and keeps their identity. Missing files are flagged, not deleted.
+  fingerprint (OpenSubtitles-style hash) and keeps their identity. Missing files are flagged, not deleted
+  (an admin removes a gone title from its page: "Remove from BAMS", `POST /api/items/{id}/remove-missing`).
   Offline roots are skipped, not marked missing. Files still being copied (locked) are retried next scan.
   Parser upgrades trigger re-parse (`PARSER_VERSION`).
 - **Parser:** guessit plus our own rules: show folder vs season folder, SxxEyy/NxNN/ranges/multi-episode,
@@ -217,6 +221,10 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - **TMDB matcher:** path-id hints → `/find`, else search + confidence score (≥0.80) → details, images, seasons,
   episodes. Duplicate titles are merged. Low confidence → "unmatched" (never guessed). Refresh before 6 months.
   Fix-match endpoint; Fix match lists the title's folders/files (`/api/items/{id}/folders`).
+- **Possible duplicates** (`duplicates.py`, Settings, admins): titles holding files found under different names
+  (merged on matching), a film/episode with several files, one title in several libraries, same-named titles. A movie
+  with several files shows each in its own Playback box; admins split a wrongly merged file out (`apart`, never merged
+  again, matched only through Fix match).
 - **Probe:** ffprobe summary (container, codecs, resolution, HDR, audio/subtitle tracks; music tags, embedded cover flag).
 - **Music libraries:** artist > album > track from tags (ffprobe) with the folder layout as fallback (disc folders,
   `Artist - Album`, FMA-style names). Album covers from `cover.jpg`/`folder.jpg`… or the embedded picture;
@@ -289,10 +297,12 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   confirm-new-password. Settings → Home page (per person): banner on/off, rows on/off and order (drag, arrow keys, ▲▼), reset. Playback card: encoder choice (CPU/GPU). Library cards:
   live scan progress (N of M, size, time left, bar) and ▲▼ order buttons. Sidebar: this server's libraries under its
   name; admins drag them into order; anyone drags another server's libraries into order (kept in the browser).
-- Music: library page (Artists/Albums/Playlists tabs, sort, genres), artist page (bio, photo credit, albums), album page
+- Music: library page (Artists/Albums/Playlists tabs, sort, genres), artist page (bio, photo credit, albums, singles as a
+  song list sorted by year or name, 0.24.0), album page
   (tracklist by disc, format note, Wikipedia/MusicBrainz links), playlist page (`/playlist/:id`, cover mosaic, missing
   entries), Fix match (goes to the kept album after a merge), a now-playing bar with queue that keeps playing across
-  pages (media keys via Media Session) and pauses when a video starts; gapless hand-over between tracks and CUE
+  pages (media keys via Media Session) and pauses when a video starts (on phones, tapping it opens a full-screen
+  player, 0.23.0, online and offline); gapless hand-over between tracks and CUE
   tracks played as stretches of one file; music in Home and Search; Music library type + identification toggle +
   converted-music format (AAC/FLAC) in Settings.
 - Settings → Security (`SecuritySettings.tsx`, admins): wrong-password threshold, account locks (lock/unlock), who can
@@ -370,6 +380,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   Account → Switch account / Sign out; adding one uses the name + password screen ("Back to <name>" returns).
 - Everywhere (TVs too): the Upcoming / Recent Holiday Home rows with a "See all" card (`screens/Holiday.tsx`) and the
   holiday chips in libraries (2026-10-19; Samsung/Fire TV get them with their next app builds).
+- Player Quality menu (2026-11-10, PC only): Original / Auto / sizes, as the web player's; `prefs.quality`.
 - Everywhere (TVs too): media tickets are renewed when a picture or the player fails or the page comes back from a
   sleep (tickets die with a server restart).
 
@@ -465,6 +476,348 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-11-28: Episodes show their file; Split out a show name from a merged show (release 0.27.3)
+- **What / why:** owner asked for file locations on show pages too, and reported two shows (a series and its sequel
+  series) both shown as the sequel with no way to split them: matching gave both the same TMDB id and folded one into
+  the other (`merge_titles` also put same-numbered episodes' files on one episode). A season's details now give each
+  episode its `file_paths` (`{path, available}`), shown under each episode on the show page. A show's details have
+  `show_names` (`duplicates.show_names`: each show name its files were found under, with a count and an example path);
+  admins see them on the show page (`ShowNames`) with **Split out** on any name while another stays (matching keeps
+  whichever came first, so the "own" name may be either). `POST /api/items/{id}/split {key}` → `duplicates.split_show`:
+  drops that name's `item_keys` rows, gives each of its files a hand identification (title, year, season, episodes,
+  episode title, `apart`, `kept`), the new show is `unmatched` until Fix match; the old show's `title_key` moves to a
+  name it still has. `APART_SQL`/`is_apart` now also see a show's episode files. Typical folder names for the owner's
+  two shows parse apart and score right against TMDB, so how theirs merged is unknown (live server not reachable).
+- **Files:** `server/bams/duplicates.py`, `server/bams/app.py` (`SplitShowIn`, route, `file_paths`, `show_names`),
+  `web/src/pages/Detail.tsx` (`ShowNames`, episode file lines), `web/src/api.ts`, `web/src/styles.css`,
+  `server/tests/test_duplicates.py`.
+- **Verified:** 2 new tests (each episode's file in a season's details for viewers; a show merged by matching splits
+  back, both names offered, a viewer 403, unknown name 409, stays apart across rescans, matching retries and Fix match
+  both ways, nothing on the Unrecognized list); full suite 473 passed on Linux (known `test_encoder_choice_api`
+  deselected); web + TV `tsc`, web build. Scratch server: a
+  merged show listed both names with counts and paths, the episodes showed both files, Split out made the second name
+  its own show with its episodes and left the first with its own.
+- **Left open:** no undo for Split out. Watch progress on episodes that were merged stays on the show that keeps them.
+  The owner's own merged shows still to be checked after updating.
+
+### 2026-11-28: A movie's page shows its file's name and path (release 0.27.2)
+- **What / why:** owner asked for the file's name and path in a movie's details box. Single-file movies now get the
+  same header as each box of a multi-file movie (`FileHead`: file name, path inside the library folder; Split out
+  only where it applies). Shown to everyone who can open the page (the API already sent the path).
+- **Files:** `web/src/pages/Detail.tsx`.
+- **Verified:** web `tsc` + build; scratch server: a single-file movie showed its name and path above Playback.
+- **Left open:** episodes have no such box.
+
+### 2026-11-28: Split out a file filed under another film's folder; Duplicates filter (release 0.27.1)
+- **What / why:** owner, after 0.27.0: the missing film was a file *named* like the movie ("Film (2008) WEBDL.mkv")
+  inside another film's folder ("Film – Other Name (2026)/"). The file name wins over the folder, so it was read as a
+  copy and 0.27.0 offered no Split out. Now `duplicates.split_readings` gives each file the title Split out would use:
+  its own name if it differs from the movie's, else its folder's (`_folder_reading`) if that does; a yearless name of
+  the movie counts as the movie. The page shows "Its folder says …" and the confirm names that title (`split_name`);
+  Possible duplicates lists such a movie as `names` with "its folder says …". True copies (same file and folder names)
+  still can't be split. Owner also asked for a **Duplicates** filter chip on movie/TV library pages, like Unidentified
+  (admins): `GET /api/libraries/{id}/items?duplicates=true` → the library's titles in Possible duplicates
+  (`duplicates.title_ids`; 403 for viewers).
+- **Files:** `server/bams/duplicates.py`, `server/bams/app.py`, `web/src/pages/Detail.tsx`, `web/src/pages/Library.tsx`,
+  `web/src/api.ts`, `server/tests/test_duplicates.py`.
+- **Verified:** new test with the owner's layout (made-up names): report, `split_name`, the own file and a true copy
+  refuse (409), the split title keeps the folder's name after a rescan; the library filter (only the duplicate, viewers
+  403); full suite 470 passed on Linux (known
+  `test_encoder_choice_api` deselected); web `tsc` + build. Scratch server with that layout: "Its folder says" line and
+  Split out on the right file, the new movie opened with its one file; the Duplicates chip listed the merged movie.
+- **Left open:** Split out has no undo button (Unrecognized list doesn't show kept files). Play still plays the first
+  file of a movie with several.
+
+### 2026-11-28: Possible duplicates, every file of a movie on its page, Split out (release 0.27.0)
+- **What / why:** owner suspected same-named files get merged; a second film ("Film – Other Name (2026)") didn't show
+  up anywhere. The parser keeps such names apart, but matching folds two titles with the same TMDB id into one
+  (`matcher._merge_duplicate`), and the movie page showed only one file, so the other seemed gone. Now: Settings →
+  **Possible duplicates** (`GET /api/duplicates`: `names` merged under different names, `copies`, `episode` with
+  several files, `libraries`, `same_title`; CD1/CD2 parts left out). A movie with several files shows each one's own
+  Playback/Video/Audio/Subtitles box with its name and path; admins get **Split out** on files named differently from
+  the movie (`POST /api/files/{id}/split` → `duplicates.split`: drops the merged name's `item_keys` row, saves a hand
+  identification `{title, year, edition, apart, kept}`; the new title is `unmatched` until Fix match). `matcher`:
+  `_merge_duplicate` never folds into or from an `apart` title; `match_title` doesn't search for one.
+- **Files:** `server/bams/duplicates.py` (new), `server/bams/matcher.py`, `server/bams/app.py` (routes, `name`/`split_ok`
+  on a movie's files), `web/src/components/Duplicates.tsx` (new), `web/src/pages/Detail.tsx` (`FileHead`, per-file
+  `TechInfo`), `web/src/pages/Settings.tsx`, `web/src/api.ts`, `web/src/styles.css`, `server/tests/test_duplicates.py`.
+- **Verified:** 4 new tests (a merge listed and both files on the page; split stays apart across rescans, matching with
+  retries and Fix match both ways; copies and CD parts; an episode with two files); full suite 469 passed on Linux
+  (known `test_encoder_choice_api` deselected; `test_live_remux_keeps_sound_with_picture_after_a_seek` failed once
+  under load, passed 3 reruns); web `tsc` + build. Scratch server: merged mock movie showed both file boxes, Settings
+  listed it, Split out made the second file its own movie; no horizontal scroll at phone width.
+- **Left open:** the owner's missing film wasn't confirmed on the live server (not reachable from the Linux PC): if
+  it's not in Possible duplicates after updating, the scan never added it, a separate problem. Play still plays the
+  first available file of a merged movie (no file picker). Shows can't be split.
+
+### 2026-11-28: Remove a deleted movie (or a show's deleted episodes) from its page (release 0.26.0)
+- **What / why:** owner deleted a test movie and wanted it out of BAMS; scans only flag missing files, so it stayed
+  listed for good. Movie and show pages now tell admins how many files are missing (`missing_files` in the title's
+  details) with a **Remove from BAMS** button (confirm step). `POST /api/items/{id}/remove-missing` re-checks each file
+  (its library folder must be reachable, else 409 and nothing removed; a file back on disk is kept), deletes the gone
+  files' rows and the movie/episodes/seasons left without a file (`items.remove_files` → `cleanup_orphans`). A movie
+  with nothing left is removed and the page goes back to the library. Owner: on title pages only, not library-wide.
+- **Files:** `server/bams/items.py` (`missing_files`, `remove_files`), `server/bams/app.py` (route, `get_item`),
+  `web/src/pages/Detail.tsx` (`MissingFiles`), `web/src/api.ts`, `web/src/styles.css`, `server/tests/test_remove_missing.py`.
+- **Verified:** 6 new tests (movie removed and stays gone after a rescan, one missing version keeps the movie, a show
+  loses only its missing episodes/empty season, a file back on disk is kept, unreachable folder removes nothing,
+  admins/movies/shows only); full suite 465 passed on Linux, the known `test_encoder_choice_api` deselected; web + TV
+  `tsc`, web build. Scratch server: deleted a mock movie's file, rescanned, the note and button showed, Remove took the
+  movie out and returned to the library, the other movie stayed; no console errors.
+- **Left open:** a movie whose file is gone still shows Play. Music (albums/artists) has no such button.
+
+### 2026-11-28: Holiday lists show every title, not the first 500 (release 0.25.6)
+- **What / why:** owner, after 0.25.5: fix the same cut-off for holidays. The holiday page and the Library page's
+  holiday filter ask `/api/holidays/{which}/items` without `limit`, which defaulted to 500; now no `limit` means every
+  title. Home's holiday row still asks for `ROW_SIZE`.
+- **Files:** `server/bams/app.py` (`holiday_items`), `server/tests/test_holidays.py`.
+- **Verified:** new `test_holiday_lists_every_title_without_a_limit` (601 Christmas titles, all and per library; Home's
+  `limit` still honoured); full suite passes on Linux except the known `test_encoder_choice_api`.
+- **Left open:** none.
+
+### 2026-11-27: Movies library lists every title, not the first 500 (release 0.25.5)
+- **What / why:** owner: the web Movies page stopped partway through the alphabet (around "L"), while search found
+  later titles. The web Library page asks `/api/libraries/{id}/items` without `limit`, and the server defaulted it to
+  500, so any library over 500 titles was cut off by sort order (the TV app and Music page pass `limit=5000`). Now no
+  `limit` means every title; `limit`/`offset` still page.
+- **Files:** `server/bams/app.py` (`library_items`), `server/tests/test_api.py`.
+- **Verified:** new `test_library_lists_every_title_without_a_limit` (1,200 titles); full suite passes on Linux except
+  the known `test_encoder_choice_api`. Scratch server with 1,300 movies A–Z: the page shows "1300 movies" and scrolls
+  to the last Z title.
+- **Left open:** the same limit on holiday lists, fixed the next day (entry above).
+
+### 2026-11-27: Web player stays full screen into the next episode (release 0.25.4)
+- **What / why:** owner: watching a show in the browser, the player left full screen when the next episode started.
+  `PlayerPage` keys `Player` by id, so the element that was full screen (the player's outer div) left the page and the
+  browser ended full screen. Full screen is now `.player-stage`, a wrapper in `PlayerPage` that stays across episodes.
+- **Files:** `web/src/pages/Player.tsx`, `web/src/styles.css`.
+- **Verified:** scratch server, two mock episodes, Fullscreen API stubbed (the preview pane refuses it): full screen on
+  episode 1, Next episode → episode 2 played with the same stage element full screen and no exit; the button still
+  leaves full screen. `npx tsc -p .` and `npm run build` pass.
+- **Left open:** not tried in a real full-screen browser window.
+
+### 2026-11-25: Converted videos silent when the file stores its sound far from the picture (release 0.25.3)
+- **What / why:** owner: HEVC + AAC files from a converter played without sound in Helium (no HEVC decoding, so the
+  transcode path) but fine on Android. Cause: those files store the sound minutes (tens of MB) away from the picture it
+  plays with (the sound for 0:00 next to the picture for 2:21; in some, none in the first 60 MB). FFmpeg reads a file in
+  order and its muxer waits ~10 s for a late stream, so `hls_cmd` wrote the first segments with no sound and the sound
+  later, with times belonging to other segments: hls.js decoded no audio at all (`webkitAudioDecodedByteCount` 0, not
+  muted). Players reading the file itself cope. The AAC details the owner suspected (5.1 with an "unknown" layout = a
+  PCE, mono, no language / default=0, `-ac`, the `?` map) were all fine.
+- **Fix:** `stream.audio_lags(path, audio, start)` reads packets with ffprobe until both streams show up (or one runs
+  5 s ahead alone), cached per file + track; when it says so, `hls_cmd` / `transcode_cmd(split_audio=True)` open the
+  same file again for the sound (`_with_audio_input`: after a subtitle input, before the output options, same `-ss` and
+  clock). Set per HLS session (`Session.split_audio`) and per live `/transcode` request. Then, at the owner's request,
+  the TV apps' copy-HLS too (Samsung's MPEG-TS, Fire TV's fMP4: same problem, first segments silent):
+  `hls_copy_cmd(split_audio, landed)` seeks the sound's input exactly to `Variant.landed`, the keyframe the picture's
+  run starts on (the `remux_start` dry run). And the browsers' live remux (`remux_cmd(split_audio)`, `/remux`): its
+  stream sent the sound ~20 s behind the picture; the sound's input is seeked to the same landing keyframe and moved
+  onto the picture's clock (`-itsoffset landed - start`). Other files get the same commands as before; direct play
+  untouched.
+- **Files:** `server/bams/stream.py`, `hls.py`, `app.py`; `server/tests/test_audio_lag.py`.
+- **Verified:** the owner's samples (first 60 MB of three files): old commands → no audio packets in segments 0–33;
+  new → every segment's sound covers its picture, from the start and from a later run. Scratch server in the preview
+  browser with HEVC turned off: plays with sound (audio bytes decoding), also after a seek. `test_audio_lag.py` (HEVC
+  clips with the sound stored 20 s late: 5.1 with a PCE, mono, stereo with no language and default=0; HLS from 0 and
+  after a seek, the live stream, copy-HLS in MPEG-TS and fMP4 from 0 and from a seeked run, through the API; fails
+  with detection off), the live remux (sound in the stream's first seconds, in step with the picture after a seek by
+  correlation; fails without the separate input or without the clock offset). Copy-HLS with the owner's sample: sound
+  covers the picture from 0 and from a seek to 30 s. Full
+  suite on Linux: all pass but the known `test_encoder_choice_api`.
+- **Left open:** where the sound starts in two of the full files is unknown (the samples had none): if it's at the
+  very end, the second input has to read through the whole file first. Not tried on the owner's server (FFmpeg 6.1,
+  VAAPI) or on the TVs.
+
+### 2026-11-19: The fireplace closed itself after a second (release 0.25.2, Android 0.2.13)
+- **What / why:** owner: on the phone (app and browser) the fireplace showed for a second and went away.
+  `web/src/components/Fireplace.tsx` had `onClose` as its effect's dependency; the players pass a new function at
+  every render (their clock redraws them every second), so the cleanup ran, left full screen, and leaving full screen
+  closes the fireplace. Now `onClose` is read through a ref and the effect runs once. TV `Fireplace.tsx` already did so.
+- **Verified:** scratch server at phone size with the Fullscreen API stubbed (the preview pane refuses real full
+  screen, which is why 0.25.0 testing missed it): the released build closed ~0.1 s after entering full screen; the fix
+  stayed open 10 s with music playing; leaving full screen, ✕ and Esc still close it.
+- **Left open:** not tried on a real phone before release.
+
+### 2026-11-19: New fireplace clip (release 0.25.1, Android 0.2.12, TV apps 0.19.1)
+- **What / why:** the owner disliked the Mount Rainier clip (odd shadows and bars in front); of four free-licensed
+  options shown side by side they picked "Kaminfeuer" (Larvis, CC BY-SA 4.0, Wikimedia Commons).
+- **How:** 9.4 s cut, end cross-faded into the start (ffmpeg `xfade`, `fps` after each trim), 1280×720 H.264, silent,
+  2.9 MB. Same file in `web/public/fireplace.mp4` and `tv/public/fireplace.mp4`; `fireplace-CREDITS.txt` (changes made,
+  shared under CC BY-SA 4.0) and the credit string in both `Fireplace.tsx` updated.
+- **Verified:** scratch server: plays full screen, loops, music goes on, new credit on screen.
+- **Released (2026-11-28):** `BAMS-SamsungTV-0.19.1.wgt` added to the v0.25.1 release from the owner's Windows PC
+  (`npm test` 55/55, `tsc`; signed with the `BAMS` profile; `SHA256SUMS.txt` regenerated, notes updated). Both TV apps
+  0.19.1 installed on the owner's Samsung TV and Fire TV (release builds); the owner checked them.
+- **Left open:** real phone untried.
+
+### 2026-11-18: Music Home tab and the fireplace (release 0.25.0, Android 0.2.11, TV apps 0.19.0)
+- **What / why:** owner: a Home tab before Artists in Music (web, phone online + Downloads, TV/theatre): Recently
+  Added (20 albums), Released This Week (owner's pick: the calendar week Sun–Sat, any year), Upcoming Holiday (owner's
+  pick: every holiday of the coming weeks with songs, 45 days), each with Shuffle; and a fire button in the music
+  player that shows a looping yule log full screen (owner picked the clip: "Mount Rainier Holiday Hearth", Mount Rainier
+  National Park, CC BY 3.0 on Commons; 43 s cut from its close-up, end cross-faded into the start, 720p H.264, silent,
+  3.5 MB, in `web/public` and `tv/public` with `fireplace-CREDITS.txt`; the credit shows on screen).
+- **How:** albums' release day in `items.air_date` (`music_match` from the release group's first-release-date, else
+  `music.fill_release_dates` from tags in the album's year; v19 backfills identified albums from `extra.date`).
+  `holidays.songs()` (own cache) = song/album titles and genre tags through the holiday words + `SONG_WORDS` (carols);
+  `holidays.upcoming()`. Routes `/api/libraries/{id}/music-home` (+ `/{recent|week|<holiday>}/random`); manifests carry
+  each track's `holidays` and a `holidays` calendar (10 years of dates) for the phone (`phone/lib.ts musicHome`).
+  Fireplace: `web/src/components/Fireplace.tsx` (navigation state `fire`, Fullscreen API from the tap, wake lock, app
+  bridge `keepAwake`), `tv/src/Fireplace.tsx` (Back closes; Fire TV `BamsAndroid.keepAwake`, Samsung
+  `webapis.appcommon.setScreenSaver`, PC wake lock). Both portal into `<body>`.
+- **Files:** server `app.py`, `music.py`, `music_match.py`, `holidays.py`, `db.py`, `tests/test_music_home.py`; web
+  `pages/MusicHome.tsx`, `pages/Music.tsx`, `components/Fireplace.tsx`, `FullPlayer.tsx`, `NowPlaying.tsx`, `Row.tsx`,
+  `Cards.tsx`, `Icon.tsx`, `format.ts`, `phone/lib.ts`, `phone/pages.tsx`; tv `screens/Music.tsx`, `Fireplace.tsx`,
+  `Cards.tsx`, `random.tsx`; Android `Bridge.kt`, `MainActivity.kt`; Fire TV `Bridge.kt`.
+- **Verified:** 17 new server tests (dates, words, sections, shuffles, leap day, manifests), suite 447 passed (the known
+  Linux `test_encoder_choice_api` fails); TV tests 55 (new fireplace navigation case). Scratch server with tagged test
+  albums: web desktop and phone size (Home sections, holiday song plays, fireplace from the bar and the full-screen
+  player, Back and ✕ close it, music keeps playing), theatre mode (Home, Christmas Shuffle, fireplace, Esc closes and
+  focus returns). Release APKs build.
+- **Left open:** not tried on the Samsung TV (HTML5 `<video>` alongside the music's `<audio>`, and whether
+  `setScreenSaver` needs a privilege), the Fire TV or a real phone; songs have no admin holiday overrides
+  (`holiday_tags` is movies/episodes only); older phone downloads need Update for the offline sections; a matched
+  album with no MusicBrainz day gets its tag day only at the next scan.
+
+### 2026-11-11: Android start screen without a white circle (Android 0.2.10, on the 0.24.3 release)
+- **What / why:** owner: the app's start screen showed the logo on a white circle. The app had only a legacy square
+  PNG icon, which Android 12+ puts on a light circle there. Now an adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`:
+  `@color/bg` background, `ic_launcher_foreground` = `web/public/brand/bams-icon.png` 56dp wide on 108dp, inside the
+  safe circle), and `values-v31/themes.xml` sets the splash background and icon background to `@color/bg`. The legacy
+  PNGs stay for nothing older (minSdk 26 uses the adaptive one).
+- **Files:** `android/app/src/main/res/{mipmap-anydpi-v26,values-v31}/`, `mipmap-*/ic_launcher_foreground.png`,
+  `android/gradle.properties`.
+- **Verified:** emulator (Android 16): start screen shows the logo on the dark background, no circle; the app drawer
+  icon is the logo on a dark rounded square. Not checked on the owner's Samsung.
+- **Left open:** no monochrome layer (Android 13 themed icons show the full-colour icon).
+
+### 2026-11-11: Music artwork on phones back to three a row (release 0.24.3, Android 0.2.9)
+- **What / why:** owner, after 0.24.2: four a row made artists too small to read "10 albums, 44 singles"; three is
+  right. Music grids at ≤ 720px: `minmax(100px, 1fr)` (three, ~120px on a 412px phone, ~103px on 360px), names 12px,
+  captions 11px; an artist's counts wrap instead of being cut, an album's line stays one line.
+- **Files:** `web/src/styles.css`, `android/gradle.properties`.
+- **Verified:** scratch server at 412 and 360px wide with long counts typed into the cards: three a row, nothing cut,
+  no sideways scroll. Not checked on the phone itself.
+- **Left open:** none.
+
+### 2026-11-11: Smaller music artwork on phones (release 0.24.2, Android 0.2.8)
+- **What / why:** owner: the Android app's Music artist/album grids felt cramped, too few artists on screen. At
+  ≤ 720px a grid of music cards (`.grid:has(> .artist-card, > .album-card)`) takes 78px-minimum columns (four on a
+  phone, ~88px art, was three at ~120px), smaller names, captions on one line. Online pages and offline Downloads share
+  it (`styles.css`), hence the APK.
+- **Files:** `web/src/styles.css`, `android/gradle.properties`.
+- **Verified:** scratch server at 412px wide: Artists, Albums and an artist's albums four to a row, no sideways scroll.
+  Not checked on the phone itself.
+- **Left open:** none.
+
+### 2026-11-11: ListenBrainz token for Top Played Songs (release 0.24.1)
+- **What / why:** owner: Run The Jewels showed no Top Played Songs on the live server. ListenBrainz's
+  `popularity/top-recordings-for-artist` now answers 401 "you need to provide an Auth token" for artists it hasn't
+  cached (well-known ones it has cached still answer without; which ones changes). Owner chose a token setting, like
+  TMDB's: `PUT/DELETE /api/settings/listenbrainz-token` (admin; checked with `/1/validate-token`, an invalid token isn't
+  saved, unreachable = saved unchecked), `GET /api/settings` → `listenbrainz {configured, last4, user}` (account name
+  for admins only). `top_recordings(mbid, token)` sends `Authorization: Token …`, raises `ListenBrainzRefused` on
+  401/403; `top-tracks` returns `token: "missing" | "refused" | null` and the pages show why (`format.ts noTopSongs`,
+  web + TV).
+- **Files:** `server/bams/{musicbrainz,app}.py`, `server/tests/test_music_top.py`; `web/src/components/MusicSettings.tsx`,
+  `web/src/{format,api}.ts`, `web/src/pages/Music.tsx`; `tv/src/screens/Music.tsx`; `CLAUDE.md` (rules 3 and 4).
+- **Verified:** server tests (430); against the real ListenBrainz from a scratch server: an artist it refuses shows
+  "ListenBrainz now asks for a token…"; a made-up token was refused by ListenBrainz and not saved. Not tried with a
+  real token (the owner adds their own).
+- **Left open:** artists whose lookup was refused are asked again on each visit to their page until a token is set.
+
+### 2026-11-11: Singles apart from albums (release 0.24.0)
+- **What / why:** owner: artist cards and pages should say "1 album, 3 singles", and the artist page should list the
+  singles under the albums as songs, sortable by name and year. A single (`music.single_sql`): MusicBrainz's
+  release-group type `Single` (kept in `extra.type` since music identification), else, with no type, 1 to
+  `SINGLE_MAX_TRACKS` (2) tracks; EPs stay albums. 3 was tried first and called a partly-downloaded, unidentified
+  album a single. `ITEM_SELECT` adds `single` (albums) and `single_count` (artists); `GET /api/items/{id}/singles`
+  gives the singles' songs as a play queue with each single's `year`. Sorting is the page's (`format.ts`
+  `sortSingles`, shared with the TV app; the web remembers it in `bams.singlesSort`).
+- **Files:** `server/bams/{music,app}.py`, `server/tests/test_music_singles.py`; `web/src/{format,api}.ts`,
+  `web/src/pages/Music.tsx` (`Singles`, `TrackList note`), `web/src/components/Cards.tsx`, `web/src/styles.css`;
+  `tv/src/screens/Music.tsx`, `tv/src/styles.css`.
+- **Verified:** server tests (428, the known Linux encoder test deselected); web and TV type-check and build; scratch
+  server in the browser at desktop and phone width: "1 album, 1 single" cards, Albums without the single, Singles list
+  with the single's year, Year → Name reorders and is remembered, no sideways scroll.
+- **Left open:** the Samsung/Fire TV apps get it with their next build (theatre mode has it now); not checked on a TV.
+
+### 2026-11-11: Update for downloaded playlists; Downloads ran out of memory (release 0.23.1, Android 0.2.7)
+- **What / why:** owner. (1) Copying an imported playlist to edit it, then keeping the phone's copy current: an
+  Update button (`DownloadButton updatable`, both playlist pages) asks for the download again; `Store.add` on a root
+  it has now lets go of files the new manifest doesn't list (unless another root wants them, as `remove` does). (2) On
+  the owner's phone (0.2.6, ~38 GB of downloads), Downloads crashed at once after downloading a copy of a big playlist:
+  `OutOfMemoryError` in `Bridge` building the "library" reply (one JSON string of every manifest: a 150 MB allocation,
+  256 MB limit), and `Store` kept every manifest parsed (`manifests`). Now `Store` keeps only a `Summary` per root
+  (file ids, images, items' ancestors; read with `JsonReader`, never the whole tree), "library" sends a `stamp` per
+  root instead of its manifest, and the pages fetch each changed manifest through Bridge "manifest" in 2 MB base64
+  pieces (`MANIFEST_PIECE`; `phone/App.tsx` `loadLibrary`, one load at a time).
+- **Files:** `android/app/src/main/java/media/bams/phone/{Store,Bridge,DownloadService,App}.kt`,
+  `android/gradle.properties`; `web/src/components/Download.tsx`, `web/src/pages/Music.tsx`, `web/src/phone/{App,lib}.ts*`.
+- **Verified:** read the phone's crash log over wireless debugging (the OOM above). Emulator (192 MB heap) with two 40 MB
+  playlist manifests: the old code crashed the same way; the new one opens Downloads with both playlists and every
+  song, Java heap ~16 MB. 0.2.7 release build installed on the owner's phone over 0.2.6 (same key): no crash, Java
+  heap 41 MB. Update against a scratch server (emulator): a song taken out left the phone, two added came, the others
+  untouched (same file times); a song taken out that an album download has stayed; the app's online page showed
+  Downloaded + Update → "Downloading 93%" → "Up to date".
+- **Left open:** a download (or Update) still parses its whole manifest once (`Http.json`): an enormous single playlist
+  could still run out there; slimmer playlist manifests from the server (every album's full details now) would fix it.
+
+### 2026-11-11: Top Played Songs for more artists, offline Shuffle fixed and faster, full-screen music player (release 0.23.0, Android 0.2.6)
+- **What / why:** owner. (1) "Top Played Songs isn't working": ListenBrainz answered fine (checked live); the gaps were
+  ours. Artists without a MusicBrainz id are never asked: the album step now takes the *first* credit (albums are filed
+  under the main artist) instead of only a single-name credit, and `match_artist` tells several same-named artists apart
+  by their songs (`_artist_by_songs`: an identified track's recording, else a recording search on title + name; only a
+  unanimous answer counts). `ARTIST_RULES` (setting `music_artist_rules:<lib>`) retries unmatched artists once.
+  `music.song_key` (title without trailing "(…)", "[…]", " - …" notes) is a third matching step in `top_tracks` and
+  the de-duplication key. (2) Offline Shuffle All took ~10 s on the owner's phone: `musicPlay` ran on the main thread
+  and `Store.target` → `dir` called `Volumes.mounted` + `Volumes.get` (each `getExternalFilesDirs` + StorageManager for
+  every storage) per song; now `Store.targets()` asks once, on its own thread (`App.musicIo`: `io` can wait on an
+  unreachable server). `Store.library` likewise. Measured on the emulator with 2000 songs: files 350–580 → 130–175 ms,
+  sound 0.94–1.36 → 0.61–0.70 s (one song: ~60 ms; the rest is Media3 taking 2000 items; sending the first song alone
+  and adding the rest after didn't help). Found on the way: ExoPlayer's `DefaultShuffleOrder` put the start song at a
+  random place (965th of 2000), so the songs before it never played (the 0.22.0 entry's "its shuffle keeps the first in
+  place" was wrong): `Streams.Player.shuffleFromCurrent` sets an order with the current song first on
+  `setMediaItems`/`setShuffleModeEnabled(true)`. `Music.state` now sends `order` (play order), cached until the
+  timeline changes. (3) Full-screen player (`components/FullPlayer.tsx`), opened by tapping the bar on screens ≤720 px
+  wide (web `NowPlaying.tsx`, phone `phone/App.tsx`); open = navigation state `player`, so Back closes it. Art, title →
+  album, artist → artist, album, quality line, add to playlist (online; `servers.ScopeFor` puts the dialog on the
+  track's server), queue (web: the reorderable list; offline: `OfflineQueue` in play order, tap to jump, × to remove),
+  seek, prev/play/next (+ shuffle offline).
+- **Files:** `server/bams/{music,music_match,musicbrainz,config}.py`, `server/tests/test_music_{top,match}.py`;
+  `web/src/components/{FullPlayer,NowPlaying}.tsx`, `web/src/phone/{App,pages}.tsx`, `web/src/{servers.tsx,styles.css}`;
+  `android/app/src/main/java/media/bams/phone/{App,Bridge,Music,Store,Streams}.kt`, `android/gradle.properties`.
+- **Verified:** server tests 427 passed (`test_encoder_choice_api`: the known Linux failure), `tsc` web + tv. Live
+  MusicBrainz/ListenBrainz from a scratch library: Radiohead's songs in ListenBrainz's order; a "Nirvana" folder with an
+  unidentifiable album resolved to the right band through its songs and "Smells Like Teen Spirit - Remastered" matched
+  (before: nothing). Emulator (Android 16): timings above with 2000 fake downloads; the shuffle order starts on the
+  chosen song (three runs); a real offline catalog (scratch server manifests, 19 songs): Shuffle All → tap the bar →
+  full player with cover and "FLAC · 16-bit / 44.1 kHz", queue in play order, Back (a real tap) closes it. Browser at
+  375×812 against a scratch server: player fits, queue, add-to-playlist dialog on top, artist link, Back.
+- **Left open:** not timed on a real phone (the emulator is far faster; the owner's ~10 s should drop in proportion);
+  Media3 still takes ~0.45 s (emulator) for 2000 items: a windowed queue would fix it; artists missing from MusicBrainz
+  still show no Top Played Songs; offline has no add-to-playlist.
+
+### 2026-11-10: Theatre Quality menu, OpenSubtitles dialog on phones, Shuffle All in phone Downloads (release 0.22.0, Android 0.2.5)
+- **What / why:** owner. (1) Theatre mode had no quality choice: the TV page's player gets a Quality menu on a PC only
+  (`pc()`), the web player's rules (Original / Auto / sizes up to the file's frame, >1080p only with a hardware encoder,
+  a remembered size caps bigger files only); it forces `convert` with `height`/`auto` in `begin()`, kept in
+  `prefs.quality` (`bams.theatre.prefs`). hls.js starts Auto at the biggest size (`abrEwmaDefaultEstimate`). Samsung/Fire
+  TV untouched. (2) On a phone on its side, many downloaded subtitles pushed the results out of "Check OpenSubtitles":
+  CSS only (`.find-subs*`): the downloads box has a ceiling and scrolls, the dialog scrolls, smaller sizes under 720 px
+  wide / 560 px tall, name above its buttons under 560 px wide. (3) Shuffle All on the offline Music page
+  (`phone/pages.tsx` `MusicPage`): every downloaded song to the app's player with shuffle, from a random index (its
+  shuffle keeps the first in place).
+- **Files:** `tv/src/screens/Player.tsx`, `tv/src/{prefs,engine}.ts`, `web/src/styles.css`, `web/src/phone/pages.tsx`,
+  `android/gradle.properties`.
+- **Verified:** TV tests 54, `tsc` web + tv. Scratch server from this checkout, theatre in Chrome: 720p HEVC film,
+  Original → 480p (852×480, converted) → Auto → Original, each from the same place, 480p remembered after a reload.
+  OpenSubtitles dialog at 915×412 and 412×860 with stubbed results and five fake downloads (no OpenSubtitles calls).
+  Offline pages with a stub bridge: Shuffle All sent all 9 songs of 3 albums with `shuffle`. Release APK 0.2.5 signed
+  with the release key (same certificate as 0.2.4).
+- **Left open:** Quality not on the Samsung/Fire TV apps; Auto's sizes not watched switching under a slow network; not
+  tried on the owner's phone or a real theatre box.
 
 ### 2026-11-02: The Android app updates itself from GitHub (Android 0.2.4)
 - **What / why:** owner asked to update the app from inside it. GitHub releases over a network share: they work away

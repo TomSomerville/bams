@@ -110,6 +110,8 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
             "musicState" -> done(music.state())
             // the web player (0.2.2+): its video full screen while it plays (android.ts videoFullscreen)
             "videoFullscreen" -> { activity.videoFullscreen(m.optBoolean("on")); done(null) }
+            // the fireplace (0.2.11+): the screen stays on while it shows (components/Fireplace.tsx)
+            "keepAwake" -> { activity.keepAwake(m.optBoolean("on")); done(null) }
             else -> if (ownPage) appPage(m, done, fail, later) else fail("Not allowed here.")
         }
     }
@@ -129,6 +131,16 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 }
             }.start()
             "library" -> done(app.store.library(app.servers).put("progress", app.progress.json()))
+            // A download's manifest, in pieces (`at`: a byte offset; base64 of up to MANIFEST_PIECE bytes, and the
+            // file's size): the pages ask for each one whose `stamp` changed and join the pieces. Never one big
+            // string: a big playlist's manifest alone can be tens of MB (0.2.6 ran out of memory).
+            "manifest" -> app.musicIo.execute {
+                val piece = try { app.store.manifestPiece(m.getString("key"), m.optLong("at"), MANIFEST_PIECE) } catch (e: Exception) { null }
+                app.onMain {
+                    if (piece == null) done(null)
+                    else done(JSONObject().put("size", piece.first).put("data", android.util.Base64.encodeToString(piece.second, android.util.Base64.NO_WRAP)))
+                }
+            }
             "removeDownload" -> later { app.store.remove(m.getString("key")); app.emit("downloads"); null }
             "servers" -> later { servers(m.optBoolean("check")) }
             "current" -> done(activity.lost?.let { JSONObject().put("lost", it) })
@@ -171,20 +183,29 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 }
             }
             "musicPlay" -> {
-                val ts = m.getJSONArray("tracks")
-                val out = JSONArray()
-                var index = m.optInt("index")
-                for (i in 0 until ts.length()) {
-                    val t = ts.getJSONObject(i)
-                    val sid = t.getString("sid")
-                    val f = app.store.file("$sid|${t.getInt("file")}")?.takeIf { it.state == "done" }
-                    val path = f?.let { app.store.target(it) }
-                    if (path == null || !path.exists()) { if (i < m.optInt("index")) index--; continue }
-                    val art = t.str("poster")?.let { app.store.image(sid, it).path }
-                    out.put(JSONObject(t.toString()).put("path", path.path).put("art", art))
+                // Off the main thread: a Shuffle All of a whole library is thousands of files to find on the disk.
+                app.musicIo.execute {
+                    val ts = m.getJSONArray("tracks")
+                    val out = JSONArray()
+                    var index = m.optInt("index")
+                    val where = app.store.targets()
+                    val art = HashMap<String, String?>()  // an album's tracks share their cover: look once
+                    for (i in 0 until ts.length()) {
+                        val t = ts.getJSONObject(i)
+                        val sid = t.getString("sid")
+                        val f = app.store.file("$sid|${t.getInt("file")}")?.takeIf { it.state == "done" }
+                        val path = f?.let { where(it) }
+                        if (path == null || !path.exists()) { if (i < m.optInt("index")) index--; continue }
+                        val cover = t.str("poster")?.let { p ->
+                            art.getOrPut("$sid|$p") { app.store.image(sid, p).takeIf { it.exists() }?.path }
+                        }
+                        out.put(JSONObject(t.toString()).put("path", path.path).put("art", cover))
+                    }
+                    app.onMain {
+                        if (out.length() == 0) fail("Those tracks aren't on this phone yet.")
+                        else { music.play(out, index.coerceIn(0, out.length() - 1), m.optBoolean("shuffle")); done(null) }
+                    }
                 }
-                if (out.length() == 0) fail("Those tracks aren't on this phone yet.")
-                else { music.play(out, index.coerceIn(0, out.length() - 1), m.optBoolean("shuffle")); done(null) }
             }
             else -> fail("The app doesn't know \"${m.optString("type")}\".")
         }
@@ -227,5 +248,6 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
 
     companion object {
         const val NAME = "bamsAndroid"
+        const val MANIFEST_PIECE = 2 * 1024 * 1024
     }
 }

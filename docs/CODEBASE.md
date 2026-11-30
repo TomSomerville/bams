@@ -43,7 +43,7 @@ bams/
 │   │   ├── security.py        Sign-in waits/lockout + sign-in log (security.db), IP allow/block policy, Gate middleware (IP check + traffic record)
 │   │   ├── netflow.py         Traffic log: background writer of JSON-lines files under a size cap, backwards reader/search, folder check
 │   │   ├── watch.py           Watch state: record_progress, set_watched, annotate (counts, `watchlist` flags), next_episode, continue_watching, hide_continue (take a title out of it), thresholds (admin settings); the watch list (LISTABLE, add_to_list, remove_from_list, watch_list)
-│   │   ├── holidays.py        Upcoming/Recent Holiday: 16 holidays (US + more) computed locally (fixed dates, nth weekdays, Easter computus, Hanukkah from Hebrew-calendar arithmetic, Lunar New Year table 2020–2050); next_and_recent(today) (today counts as upcoming); titles(con) = holiday → movie/episode ids from words in title/tagline/overview + TMDB keywords, with `holiday_tags` overrides, cached in memory until items or tags change; of_item / set_tag
+│   │   ├── holidays.py        Upcoming/Recent Holiday: 16 holidays (US + more) computed locally (fixed dates, nth weekdays, Easter computus, Hanukkah from Hebrew-calendar arithmetic, Lunar New Year table 2020–2050); next_and_recent(today) (today counts as upcoming); titles(con) = holiday → movie/episode ids from words in title/tagline/overview + TMDB keywords, with `holiday_tags` overrides, cached in memory until items or tags change; of_item / set_tag; upcoming(today, days); songs(con) = holiday → track ids (song/album titles, genre tags, `SONG_WORDS` carols; own cache) for Music Home
 │   │   ├── subtitles.py       Subtitle tracks (embedded + sidecars incl. VobSub .idx/.sub, language labels), WebVTT
 │   │   │                      conversion + cache, shift(), burn_source() (what stream paints on)
 │   │   ├── opensubtitles.py   OpenSubtitles.com: Client (the server's API key, USER_AGENT, throttle), the admin's key +
@@ -55,16 +55,17 @@ bams/
 │   │   ├── library.py         Library CRUD, folder validation, guard refresh, describe() for the API, order (ORDER, listed, reorder)
 │   │   ├── scanner.py         scan_library(): walk → diff → parse → link → probe (music: probe before parse/link)
 │   │   ├── parse.py           Filename/folder → Parsed (show/season/episode or movie). Pure functions; every name is read through `_read` (guessit, with hyphenated words kept whole: `_protect`); `_show_dir`/`_show_dir_at` pick the folder that names the show (`title_folder` for Fix match); `guess()` = Auto fill's best guess when the rules can't place a file; `edition_of` reads an edition ("No Laugh Track", "Director's Cut", Plex's `{edition-…}`) from a show folder or a movie's name, only when set apart from the name
-│   │   ├── items.py           Item graph: get-or-create show/season/episode/movie (an edition is its own title: key `<title>~<edition>`, name `edition_name` "M*A*S*H (No Laugh Track)"), link files, merge, cleanup
+│   │   ├── items.py           Item graph: get-or-create show/season/episode/movie (an edition is its own title: key `<title>~<edition>`, name `edition_name` "M*A*S*H (No Laugh Track)"), link files, merge, cleanup, a title's missing files (`missing_files`, `remove_files`)
 │   │   ├── identify.py        Files identified by hand (files.manual, {skip} = don't place, kept = off the Unrecognized list): parsed_for() (scanner), from_name() (rules, then Auto fill guess), store(), keep(), replace_unplaced(), TMDB/IMDb link lookup, names for suggestions
-│   │   ├── matcher.py         TMDB matching + metadata/artwork fill + refresh + merge duplicates; movie keywords into `items.extra.keywords` (with the match, else `fill_keywords`: 50 per scan)
+│   │   ├── duplicates.py      Settings → Possible duplicates (`report`), Split out a merged show name (`show_names`, `split_show`) or movie file (`split`, `split_readings`: its own name, else its folder's when the file is named like the movie; hand identification with `apart`, `is_apart`/`APART_SQL` for the matcher)
+│   │   ├── matcher.py         TMDB matching + metadata/artwork fill + refresh + merge duplicates (never an `apart` title); movie keywords into `items.extra.keywords` (with the match, else `fill_keywords`: 50 per scan)
 │   │   ├── tmdb.py            TMDB HTTP client (Bearer or api_key), throttle/retry, image cache download
 │   │   ├── probe.py           ffprobe discovery + JSON → compact summary (codecs, resolution, HDR + DV profile, sar +
 │   │   │                      field_order via geometry(), tracks); video_geometry() for older probes
 │   │   ├── stream.py          Playback plan (direct play / direct stream file|remux / transcode), FFmpeg remux,
 │   │   │                      video transcode (encoder detection, GPU decode, all-GPU filters for NVENC/QSV/
 │   │   │                      VAAPI/AMF + failure memory, output_size, filter chain, tone-mapping, subtitle burn-in,
-│   │   │                      transcode_cmd, hls_cmd), keyframes() (index + _index_agrees, else a full read) + hls_copy_cmd; Dolby pass-through (PASSTHROUGH_AUDIO);
+│   │   │                      transcode_cmd, hls_cmd; audio_lags() → split_audio), keyframes() (index + _index_agrees, else a full read) + hls_copy_cmd; Dolby pass-through (PASSTHROUGH_AUDIO);
 │   │   │                      music: plan_audio() + audio_cmd() (any audio → AAC fMP4, or FLAC)
 │   │   ├── music.py           Music: parse_track() (tags + folder layout), parse_cue_tracks(), link_tracks(), album_alias(),
 │   │   │                      rollup(), fill_artwork() (folder art wins, picked up when added later; poster_src)
@@ -72,8 +73,9 @@ bams/
 │   │   ├── playlists.py       Imported .m3u/.m3u8/.pls: parse(), import_files() (per root, follows the files), resolve() (entries → tracks)
 │   │   ├── user_playlists.py  Playlists made in BAMS (private per account): track_ids() (an artist/album/track → tracks in play order), create/update/add (each track once)/set_tracks/delete
 │   │   ├── music_match.py     Music identification: match_album/match_artist/match_music_library (MusicBrainz & co.),
+│   │   │                      _artist_by_songs (same-named artists told apart by their songs; ARTIST_RULES retries),
 │   │   │                      merge_same_release/merge_albums, refresh after REFRESH_AFTER
-│   │   ├── musicbrainz.py     HTTP clients: MusicBrainz (1 req/s, shared), Cover Art Archive, Wikidata/Wikipedia/Commons
+│   │   ├── musicbrainz.py     HTTP clients: MusicBrainz (1 req/s, shared; releases, artists, recordings), Cover Art Archive, ListenBrainz (top_recordings), Wikidata/Wikipedia/Commons
 │   │   ├── hls.py             HLS sessions of variants (sizes / copy): segments on demand, restarts, reaper (sleep/wake), limit,
 │   │   │                      copy runs' pieces published as segments (_publish), Keyframes cache
 │   │   ├── keyindex.py        Keyframe times from a file's own index (MKV Cues, MP4/MOV sample tables), for stream.keyframes
@@ -99,10 +101,11 @@ bams/
 │       ├── everywhere.ts      Home rows (`homeSpecs`) and Search across every server, and how answers merge (newest, interleave, Continue Watching by `last_watched_at`, genres, the watch list by `listed_at`: `listedOrder`; `listedLook` = how an entry looks); SHARED with the TV app (no React/router)
 │       ├── subtitleLangs.ts   OpenSubtitles' language list, names, the default pick; SHARED with the TV app (no React/storage)
 │       ├── homeRows.ts        Home's rows: defaultRows(libs, genres, list) (default order, labels; `watchlist` after `continue`; one `genre:<name>` row per genre) + homeRows(saved, libs, genres, list) (user order merged with what exists; an old `genres` entry expands in place); `listName` / `WATCHLIST_NAME` ("My Watch List")
-│       ├── format.ts          sxe(), fmtRuntime(), fmtSize(), seasonsLabel(), subLabel(), PLAY_LABEL
+│       ├── format.ts          sxe(), fmtRuntime(), fmtSize(), seasonsLabel(), subLabel(), PLAY_LABEL, recordsLabel(),
+│       │                      sortSingles()/singleNote() (the TV app imports these: no React/router/storage)
 │       ├── quality.ts         The quality line under a playing song ("FLAC · 24-bit / 96 kHz", "MP3 · 320 kbps", "ALAC … → AAC 256 kbps"): fileQuality(), qualityLine(playback, converted); SHARED with the TV app and the phone pages (no React)
 │       ├── android.ts         The Android app's bridge (`window.bamsAndroid`, WebMessageListener): inApp, appAtLeast, appPlaysMusic / appVideoFullscreen (version gates), app(type, args), appApi (info, download, status, remove, location, Wi-Fi only, open Downloads/Servers), DOWNLOADS_CHANGED, unplayableAudio(); SHARED with the phone pages (no React)
-│       ├── phone/             The Android app's own pages (offline, bundled in the APK; HashRouter): lib.ts (catalog + manifests → one library per server, pictures as /dl/<sid>/images/…), App.tsx (shell, online/offline banner, music bar from the app's player), pages.tsx (Downloads, Movies, TV Shows, Music, title/album/artist/playlist pages, Servers, start screen)
+│       ├── phone/             The Android app's own pages (offline, bundled in the APK; HashRouter): lib.ts (catalog + manifests → one library per server, pictures as /dl/<sid>/images/…), App.tsx (shell, online/offline banner, music bar from the app's player; loadLibrary: manifests one by one in pieces, only changed ones), pages.tsx (Downloads, Movies, TV Shows, Music (+ Shuffle All: every downloaded song), title/album/artist/playlist pages, Servers, start screen)
 │       ├── styles.css         Whole theme: palette tokens (from the logo), layout, every component
 │       ├── components/
 │       │   ├── Sidebar.tsx    Logo, Home, the watch list (`/watchlist`, the user's name for it), this server's libraries under its name (`/api/hello`, reloaded on `bams:server-name`) in the admin's order (admins drag to reorder), each other server's shown libraries under its name (`RemoteLibraries`: anyone drags; order kept in this browser), Downloads (Android app only), Settings
@@ -118,14 +121,17 @@ bams/
 │       │   ├── PasswordInput.tsx  Password field with a show/hide button (sign-in, setup, accounts)
 │       │   ├── WatchSettings.tsx  Playback card: "started after" seconds and "watched at" %
 │       │   ├── SecuritySettings.tsx  Settings → Security: wrong-password threshold, account locks, IP lists, sign-in log, traffic log
+│       │   ├── Duplicates.tsx  Settings → Possible duplicates (admins; `GET /api/duplicates`, links to each title)
 │       │   ├── Identify.tsx   UnrecognizedFiles list (all libraries or one) + IdentifyForm (link lookup, fields with suggestions, undo)
 │       │   ├── Combo.tsx      Text field with as-you-type suggestions (keyboard + mouse)
 │       │   ├── ConfigBanner.tsx  "TMDB key not configured" (admins) → /settings#tmdb; "can't reach server"
-│       │   ├── Row.tsx        Horizontal shelf with arrow buttons
+│       │   ├── Row.tsx        Horizontal shelf with arrow buttons (`sub`, `actions`, `empty`: Music Home)
+│       │   ├── Fireplace.tsx  The fireplace: looping yule log (public/fireplace.mp4, credit kept on screen) full screen over everything (portal); open = navigation state `fire` (useFireplace, Back closes; asks Fullscreen from the tap), wake lock + app bridge `keepAwake` (0.2.11+); FireplaceButton in FullPlayer and NowPlaying
 │       │   ├── Cards.tsx      PosterCard (+ WatchMarks, hover bookmark), ListToggle (on/off the watch list: button / round icon / small icon), ListedCard + listedPage (a watch list entry), ContinueCard (picture → play, name → show, episode line →
 │       │   │                  its season; long press / right-click → ContinueMenu "Remove from Continue Watching",
 │       │   │                  useLongPress), AlbumCard, ArtistCard, ItemCard, PlayBadge
-│       │   ├── NowPlaying.tsx Bottom bar: track (+ quality line), prev/play/next, seek, volume, queue panel (drag/arrow-key reorder), stop
+│       │   ├── NowPlaying.tsx Bottom bar: track (+ quality line), prev/play/next, seek, volume, queue panel (drag/arrow-key reorder), stop; on phones (≤720 px) tapping it opens FullPlayer
+│       │   ├── FullPlayer.tsx Full-screen player (phones): art, song/artist/album links, quality, add to playlist, queue, seek, controls; open = navigation state `player` (useFullPlayer, Back closes); shared by NowPlaying and the phone pages' bar
 │       │   ├── Playlists.tsx  Your own playlists: AddToPlaylist (button / small icon) → AddToPlaylistDialog (pick one or make one), NewPlaylistDialog, EditPlaylistDialog, PlaylistForm
 │       │   ├── Download.tsx   Android app only: DownloadButton (item / playlist / user_playlist; state from the app, audio warning, remove), useAppInfo
 │       │   ├── PhoneSettings.tsx  Android app only: Settings → This phone (storage volume, Wi-Fi only, space used, Downloads, Servers)
@@ -135,24 +141,25 @@ bams/
 │       │   ├── Art.tsx        Poster / Backdrop with gradient fallback when there's no artwork
 │       │   ├── FolderPicker.tsx  Modal: browse server folders via /api/fs/browse
 │       │   ├── FixMatch.tsx   Modal: the title's folders on the server (/api/items/{id}/folders) + TMDB search → POST /api/items/{id}/match
-│       │   ├── FindSubtitles.tsx  Player dialog "Check OpenSubtitles": language, results (made for this file first), pick → track; downloaded ones: use/remove
+│       │   ├── FindSubtitles.tsx  Player dialog "Check OpenSubtitles": language, results (made for this file first), pick → track; downloaded ones: use/remove (`.find-subs*` CSS: a scrolling downloads box, compact on phones)
 │       │   ├── OpenSubtitlesSettings.tsx  Settings → Playback: the server's OpenSubtitles API key (like TMDB's) + optional account
 │       │   ├── TmdbSettings.tsx  TMDB key card (save = server-verified; test; replace; remove)
 │       │   └── Icon.tsx       Inline SVG icon set
 │       └── pages/
 │           ├── Home.tsx       Hero + rows (Continue Watching, the watch list, Recently Added, libraries, Top Rated, one row per genre from /api/genres) in the user's order (homeRows.ts)
 │           ├── HolidayPage.tsx  /holiday/next|recent: a Home holiday row's "See all": every server's movies and episodes about it (useEverywhere + holidayOrder), kind chips; under Episodes a Shuffle chip (this server's episodes about it → the video queue)
-│           ├── Library.tsx    /library/:id grid, sort, filter chips (Upcoming / Recent holiday, admins' Unidentified = `match_status=pending,unmatched`, clicking one opens Fix match; genres); admins: Unrecognized tab (?tab=unrecognized) (music libraries → MusicLibrary)
-│           ├── Detail.tsx     /title/:id[?season=<season id>[&episode=<id>]]: show (season tabs → episodes, watched + watch list toggles; `episode` picked out) or movie (Resume, TechInfo); watch list buttons; music → MusicDetail
+│           ├── Library.tsx    /library/:id grid, sort, filter chips (Upcoming / Recent holiday, admins' Unidentified = `match_status=pending,unmatched`, clicking one opens Fix match; admins' Duplicates = `duplicates=true`; genres); admins: Unrecognized tab (?tab=unrecognized) (music libraries → MusicLibrary)
+│           ├── Detail.tsx     /title/:id[?season=<season id>[&episode=<id>]]: show (season tabs → episodes, watched + watch list toggles; `episode` picked out) or movie (Resume, admins' `ShowNames` (split a show name out); episodes list their file paths; TechInfo with `FileHead` (file name + path; one box per file when there are several, admins' Split out)); watch list buttons; admins: `MissingFiles` (files gone from disk → Remove from BAMS); music → MusicDetail
 │           ├── Watchlist.tsx  /watchlist: every server's watch list as one grid (useEverywhere + listedOrder), sort, kind chips, rename (`watchlist_name` pref), empty state
-│           ├── Music.tsx      MusicLibrary (Artists/Albums/Playlists/Genres tabs, kept in the address as `view`/`genre`; TopSongs + `/top-songs/:id`: your playlists + New playlist, then imported), artist page, album page + TrackList (add-to-playlist / download icons; `edit`: drag + take out), Fix match,
+│           ├── MusicHome.tsx  A music library's Home tab: Recently Added, Released This Week, Upcoming Holiday sections (GET …/music-home), each with Shuffle (…/music-home/<section>/random → playRandom)
+│           ├── Music.tsx      MusicLibrary (Home (default, no `view`)/Artists/Albums/Playlists/Genres tabs, kept in the address as `view`/`genre`; TopSongs + `/top-songs/:id`: your playlists + New playlist, then imported), artist page, album page + TrackList (add-to-playlist / download icons; `edit`: drag + take out), Fix match,
 │           │                  PlaylistPage (/playlist/:id, Make a copy), UserPlaylistPage (/my-playlist/:id), PlaylistCard + cover Mosaic
-│           ├── Player.tsx     /play/:id (keyed by id): file/remux/transcode, HLS (copy remux, Auto ABR), resume + progress, up-next
+│           ├── Player.tsx     /play/:id (keyed by id, inside a lasting `.player-stage` that is what goes full screen): file/remux/transcode, HLS (copy remux, Auto ABR), resume + progress, up-next
 │           │                  (at the end and CREDITS = 30 s before it; next-episode button), skip +30 / −10 s (SKIP_*),
 │           │                  sound / subtitles / quality menus, canDecode() fallback, keyboard; sleep mode (SLEEP_MORE,
 │           │                  location.state.sleep), "Check OpenSubtitles…" (FindSubtitles, found/dropped tracks)
 │           ├── Search.tsx     /search?q= (shows & movies, artists, albums, tracks)
-│           └── Settings.tsx   Admins: libraries, unrecognized files, TMDB, music, playback, accounts. Viewers: their account only
+│           └── Settings.tsx   Admins: libraries, unrecognized files, possible duplicates, TMDB, music, playback, accounts. Viewers: their account only
 │
 ├── tv/                       ── Samsung TV app (Tizen web app, React + Vite + TS; tv/README.md; also the Fire TV app's page and theatre mode's, served at /theatre/) ──
 │   ├── tizen/config.xml       Manifest (app id BAMSmedia1.BAMS, privileges, pointing-device-support off) + icon.png
@@ -176,11 +183,11 @@ bams/
 │       ├── engine.ts          AvplayEngine (webapis.avplay) / ExoEngine (Fire TV, ExoPlayer via the bridge) / VideoEngine (<video> + hls.js) behind one interface (AvplayEngine.load hands the player over once overtaken: `loads`; ExoEngine also reports `onStall` and `onPaused`)
 │       ├── plan.ts            What the TV decodes (TV caps, Fire TV device caps incl. sizes, a PC's browser asked like the web's canDecode) → direct / remux / convert; convertHeight, pickFile, pickAudio; soundToAac (a Fire TV's stuck Dolby sound → retry as AAC)
 │       ├── vtt.ts             Text subtitles: parseVtt (the server's WebVTT → cues), cueAt (the cue at a player time, with the Timing control)
-│       ├── prefs.ts           Per-TV settings (always convert, DTS, languages, subtitle delay)
+│       ├── prefs.ts           Per-TV settings (always convert, DTS, languages, subtitle delay, theatre Quality)
 │       ├── ListMenu.tsx       Hold-OK menu: on/off the watch list (`setListed` on the item's server), `useListName`
 │       ├── PlaylistMenus.tsx  Your own playlists: HoldMenu, AddToPlaylistMenu, NewPlaylistMenu, EditPlaylistMenu, PlaylistTrackMenu (move up/down, take out)
 │       ├── Rail.tsx · Cards.tsx (Poster: `look` for watch list entries, `onHold`) · Icon.tsx · format.ts · keys.ts · styles.css (1920×1080 10-foot UI)
-│       └── screens/           Connect, Link (code + QR / password; also for adding a server), Home (+ ContinueMenu: hold OK on a Continue Watching card) + Search (everywhere.ts), Watchlist (every server's list; hold OK: take off), Library, Detail (watch list button; hold OK on an episode: ListMenu), Holiday (route `holiday`: a holiday row's "See all", beside its title or as its last card; All/Movies/Episodes chips, Shuffle under Episodes), Accounts (theatre mode only: switch / add / sign out accounts kept on this PC), Music (library tabs incl. your playlists, artist/album/playlist + your playlist (`my-playlist`), hold OK on a song: add to a playlist; NowPlaying bar + quality line), Library (holiday chips beside the genres), Settings (other servers), Player (+ sleep mode: route `sleep`; FindSubs = Check OpenSubtitles; Subtitles menu: Remove beside a downloaded subtitle, for whoever downloaded it or an admin; `begin()` stops when a later start or leaving made it stale (`starts`): the TV has one AVPlay; `fail()` restarts a stream that played 10 s+ the same way once a minute before falling back)
+│       └── screens/           Connect, Link (code + QR / password; also for adding a server), Home (+ ContinueMenu: hold OK on a Continue Watching card) + Search (everywhere.ts), Watchlist (every server's list; hold OK: take off), Library, Detail (watch list button; hold OK on an episode: ListMenu), Holiday (route `holiday`: a holiday row's "See all", beside its title or as its last card; All/Movies/Episodes chips, Shuffle under Episodes), Accounts (theatre mode only: switch / add / sign out accounts kept on this PC), Music (library tabs incl. your playlists, artist/album/playlist + your playlist (`my-playlist`), hold OK on a song: add to a playlist; NowPlaying bar + quality line), Library (holiday chips beside the genres), Settings (other servers), Player (+ sleep mode: route `sleep`; a PC: Quality menu (`qualityFor`/`sizesFor`, forces `convert` in `begin()`); FindSubs = Check OpenSubtitles; Subtitles menu: Remove beside a downloaded subtitle, for whoever downloaded it or an admin; `begin()` stops when a later start or leaving made it stale (`starts`): the TV has one AVPlay; `fail()` restarts a stream that played 10 s+ the same way once a minute before falling back)
 ├── firetv/                   ── Fire TV app (Fire OS 6+): Android shell around the tv/ page (firetv/README.md) ──
 │   ├── build.mjs              `cd tv && npm run firetv [-- --install --device <ip> --run --release]`: Gradle build, adb install, release APK → dist/BAMS-FireTV-<v>.apk
 │   ├── app/build.gradle.kts   copies tv/dist into assets/www each build; version from tv/package.json; release signing from keystore.properties (git-ignored)
@@ -197,11 +204,11 @@ bams/
 │       ├── Updater.kt         the app updates itself: newest BAMS-Android-<v>.apk in the GitHub releases, checked against GitHub's digest, PackageInstaller; asked once a day; Downloads has a button (phone/pages.tsx AppUpdate)
 │       ├── Bridge.kt          window.bamsAndroid (origin rules: the app's servers + its own pages): download/status/remove/info/settings; own pages only: library, servers, playVideo, music
 │       ├── Servers.kt         servers by `/api/hello` id, each with every address (home/away), reach() tries them; cookie sign-in shared between addresses
-│       ├── Store.kt           downloads catalog: roots (what was asked for + manifest) and files (each once, ref-counted), status, library(); location / Wi-Fi only settings
+│       ├── Store.kt           downloads catalog: roots (what was asked for + manifest) and files (each once, ref-counted), status, library() (roots with a manifest `stamp`, not the manifests); location / Wi-Fi only settings; targets() (many files' paths, storages asked once); summary() (what the app needs of a manifest, streamed with JsonReader), manifestPiece() (the pages fetch manifests in pieces); add() again = Update (drops files no longer listed)
 │       ├── DownloadService.kt foreground service: one file at a time, HTTP Range resume, Wi-Fi only wait, pictures + subtitles, notification
 │       ├── PlayerActivity.kt  offline video (ExoPlayer + PlayerView, downloaded WebVTT subtitles, resume, next episode, picture-in-picture)
 │       ├── MusicService.kt · Music.kt  the app's one music player (Media3 session: screen off, lock screen): downloaded tracks (`play`) and music streamed from a server's page (`stream`); the pages' controller for it
-│       ├── Streams.kt         streamed tracks by queue key; Streams.Player (ForwardingPlayer): converted tracks seek by starting over (`?t=`), report time/length, not "live"; fallback to the conversion; SEEK session command
+│       ├── Streams.kt         streamed tracks by queue key; Streams.Player (ForwardingPlayer): converted tracks seek by starting over (`?t=`), report time/length, not "live"; fallback to the conversion; SEEK session command; shuffle plays the current song first (shuffleFromCurrent)
 │       ├── Progress.kt        where you stopped offline, sent to the server when reached
 │       └── Volumes.kt · Caps.kt · Http.kt · App.kt   storage volumes (phone / SD card), decoders, HTTP with cookie/bearer, singletons + events
 ├── web/public/help/tmdb.html   TMDB key guide with screenshots (img/), served at /help/tmdb.html; linked from TmdbSettings
@@ -270,7 +277,7 @@ web UI, `/docs`.
 | `libraries` | a library | `name` (unique), `type` movie\|show\|music, `scan_interval_hours`, `last_scan_at/status`, `sort_order` (v7: the admin's order; `library.ORDER`) |
 | `library_roots` | its folders | `library_id`, `path` (absolute, as given) |
 | `artist_popularity` | an artist's songs by listens worldwide | `item_id` (artist), `ranking` (JSON `[{mbid, title, listens}]`, best first, from ListenBrainz), `fetched_at` (asked again after 30 days) |
-| `items` | **what something is** | `kind` movie\|show\|season\|episode\|artist\|album\|track, `parent_id` (season→show, episode→season, album→artist, track→album), music: `sort_title`, `disc_number`, `track_number`, `artist` (track performer if not the album artist), `duration` (s), `mbid` (MusicBrainz release/artist/recording), `extra` (JSON: release group, type, Wikipedia link, photo credit, `matched_by` tag\|search\|manual…), `poster_src` (v8, JSON: where the poster came from: `{from: folder, file, size, mtime_ns}` \| `embedded` \| `caa` \| `commons`, or `{from: null, checked}`); `title`, `parsed_title`, `title_key`, `year`, `season_number`, `episode_number`, metadata (`overview`, `genres` JSON, `rating`, `runtime`, `air_date`, `tagline`), ids (`tmdb_id`, `imdb_id`, `tvdb_id`), art (`poster`, `backdrop`, `still` = paths under data/images), `match_status` pending\|matched\|unmatched\|manual, `match_score`, `metadata_at` |
+| `items` | **what something is** | `kind` movie\|show\|season\|episode\|artist\|album\|track, `parent_id` (season→show, episode→season, album→artist, track→album), music: `sort_title`, `disc_number`, `track_number`, `artist` (track performer if not the album artist), `duration` (s), `mbid` (MusicBrainz release/artist/recording), `extra` (JSON: release group, type, Wikipedia link, photo credit, `matched_by` tag\|search\|manual…), `poster_src` (v8, JSON: where the poster came from: `{from: folder, file, size, mtime_ns}` \| `embedded` \| `caa` \| `commons`, or `{from: null, checked}`); `title`, `parsed_title`, `title_key`, `year`, `season_number`, `episode_number`, metadata (`overview`, `genres` JSON, `rating`, `runtime`, `air_date` (episodes; albums since v19: the release day, `music.fill_release_dates`), `tagline`), ids (`tmdb_id`, `imdb_id`, `tvdb_id`), art (`poster`, `backdrop`, `still` = paths under data/images), `match_status` pending\|matched\|unmatched\|manual, `match_score`, `metadata_at` |
 | `item_keys` | grouping aliases | (`library_id`, `kind`, `title_key`, `year`) → `item_id`; survives merges so renamed folders keep joining the same show. Merged albums: `kind='album'`, `title_key` = `music.album_alias(artist, album)` ("artistkey\|albumkey", names not ids) |
 | `files` | **actual files** | `root_id` + `rel_path` ('/'-separated, relative to root), `size`, `mtime_ns`, `quick_hash`, `parse` JSON (incl. `v` = parser version; `manual: true` when identified by hand; music: `cues` = the folder's cue sheets as [rel, size, mtime], `cue` = {sheet, tracks} when split), `probe` JSON (`pv` = `probe.PROBE_VERSION`; `cuesheet` when the tags hold one), `available`, `missing_since`, `manual` (v6: JSON identification entered by hand, used instead of the name) |
 | `file_items` | file ↔ items | many-to-many: one file can be several episodes; a movie can have several files (versions); a CUE image is several tracks, `cue_start`/`cue_end` (v8, s; end NULL = to the end of the file); a merged album's track can have several files |
@@ -290,7 +297,7 @@ web UI, `/docs`.
 Schema changes: bump `SCHEMA_VERSION` and add a step to `db.MIGRATIONS` (`{version: fn}`). New databases are
 created at v1 and run every step too, so each step is exercised by every test. Before migrating an existing DB,
 `migrate()` copies it to `data/backups/bams-schema-v{N}-{time}.db`. v2 rebuilt `items` (SQLite can't change a
-CHECK constraint) with foreign keys off; v3 only adds columns; v4 adds `users`, `sessions`, `watch_state`. v8 adds CUE columns, `poster_src`, playlists. v11 adds `continue_hidden`. v12 adds `watchlist`. v16 adds `holiday_tags`. v17 adds `items.edition`. v18 adds `artist_popularity`. Music items: tracks are 1:1 with files (Plex-style) except CUE images
+CHECK constraint) with foreign keys off; v3 only adds columns; v4 adds `users`, `sessions`, `watch_state`. v8 adds CUE columns, `poster_src`, playlists. v11 adds `continue_hidden`. v12 adds `watchlist`. v16 adds `holiday_tags`. v17 adds `items.edition`. v18 adds `artist_popularity`. v19 fills albums' `air_date` (release day). Music items: tracks are 1:1 with files (Plex-style) except CUE images
 (one file, many tracks) and merged albums (one track, several files);
 albums are found by `(parent_id=artist, title_key)` from the *parsed* title, so renaming an album to its
 MusicBrainz title doesn't break grouping; artists use `item_keys` (`kind='artist'`).
@@ -309,7 +316,8 @@ MusicBrainz title doesn't break grouping; artists use `item_keys` (`kind='artist
    folder becomes an episode with no number, found again by title). Unrecognised files stay indexed, unlinked
    (listed by `/unrecognized` with a hint). Walking and hashing happen **outside** transactions; writes go in
    batches of 200, so other writers (logins, adding a library) never wait on the disks.
-6. Vanished files → `available=0` (never deleted). `items.cleanup_orphans`.
+6. Vanished files → `available=0` (never deleted). `items.cleanup_orphans`. An admin forgets them per title from its
+   page (`POST /api/items/{id}/remove-missing` → `items.remove_files`; re-checks the disk first).
 7. ffprobe every unprobed available file (4 threads) → `files.probe`, saved in batches of 200 as results arrive.
    Every step reports `progress(step, done, total, bytes_done, bytes_total)` ("Looking for files", "Adding new
    files", "Reading file details", "Reading tags", then "Matching on TMDB" / "Identifying albums…"); the Scheduler
@@ -379,6 +387,15 @@ runs on the file-name guess with no duration (no HLS, no timeline, no saved posi
 - Audio: `file_info.audio_tracks` (labels via `subtitles.language`); every converting endpoint takes the track
   (`audio`) and a channel wish (`ch`/`channels` 6 → `stream.audio_channels`: 5.1 AAC 384k if the track has ≥ 6
   channels, else stereo 192k). The player picks: remembered language → browser language → default-flagged track.
+- Sound stored far from its picture (some converters' files: the sound for 0:00 minutes into the file):
+  `stream.audio_lags()` (ffprobe packet read, > `AUDIO_LAG_LIMIT` 5 s, cached per file + track) → `hls_cmd` /
+  `transcode_cmd(split_audio=True)` read the sound through a second input of the same file (`_with_audio_input`).
+  Set per HLS session (`Session.split_audio`) and per live `/transcode` request. Copy-HLS (the TV apps; Samsung's
+  MPEG-TS too) does the same in `hls_copy_cmd(split_audio, landed)`: the sound's input is seeked exactly to
+  `Variant.landed`, the keyframe the picture's seek lands on (`remux_start` dry run), since that input can't use the
+  picture's `-noaccurate_seek`. The live remux (`remux_cmd(split_audio)`, `/remux`) seeks it to the same landing keyframe
+  (`remux_start`) and moves it onto the picture's clock (`-itsoffset landed - start`). Without it the segments had no
+  sound and the live streams sent the sound ~20 s behind the picture (FFmpeg reads in file order).
 - GPU: `stream.gpu_filters()` keeps SDR, non-burn conversions of GPU-decodable codecs on the GPU. NVENC:
   `-hwaccel cuda` + `bwdif_cuda`/`scale_cuda` (size and pixel shape worked out per frame). Quick Sync: `-hwaccel qsv`
   + `vpp_qsv`; VAAPI: `-hwaccel vaapi` + `deinterlace_vaapi=auto=1`/`scale_vaapi`; AMF (Windows): `-hwaccel d3d11va
@@ -551,7 +568,9 @@ Albums (pending, or unmatched on a rematch scan) first: a `musicbrainz_albumid` 
 count, + year, + official; `ACCEPT=0.85`) → `release` lookup (recordings + release-group url-rels) → CAA cover only
 if no local art → Wikidata → Wikipedia summary → one transaction: title, original year, overview, `mbid`, `extra`,
 track `mbid`s, titles for tracks whose `parse.source=="path"`, and the artist's MusicBrainz id when the credit is
-clearly them. Then artists: that id, or an exact, unambiguous name search → artist lookup (url-rels) → Wikidata
+clearly them (the first credit: albums are filed under the main artist). Then artists: that id, or an exact name
+search (several of that name: `_artist_by_songs` asks who recorded up to 3 of its songs; only one answer counts;
+`ARTIST_RULES` makes the next scan retry unmatched artists once) → artist lookup (url-rels) → Wikidata
 (P18 photo, sitelinks) → Wikipedia summary + Commons photo with credit (only if no local art) → `sort_title` =
 MusicBrainz sort name. "Various Artists"/"Unknown Artist" are never looked up. Five service errors in a row stop
 the run (rest waits for the next scan). All network calls happen outside transactions. MusicBrainz is throttled
@@ -665,10 +684,13 @@ at once. The how-to-get-a-key guide is a static page, `web/public/help/tmdb.html
 | `GET/POST /api/libraries` · `GET/PATCH/DELETE /api/libraries/{id}` | CRUD (listed in the admin's order); PATCH with add/remove paths triggers a scan | Settings, Sidebar, Home |
 | `POST /api/libraries/{id}/scan[?rematch=true]` → `{accepted, running, queued}` | queue a scan | Settings |
 | `GET /api/scans?library_id=` | current + history | — |
-| `GET /api/holidays` → `{next, recent, all}` · `GET /api/holidays/{which}/random?kind=episode\|movie` → `{type: "video", items}` (every one, random order, Specials included: Shuffle) · `GET /api/holidays/{next\|recent\|id}/items?library=&sort=title\|random&limit=` · `GET /api/items/{id}/holidays` · `PUT /api/items/{id}/holidays/{holiday} {tagged: true\|false\|null}` (admin) | Upcoming / Recent Holiday rows, pages and filters; admins' overrides | Home, HolidayPage (+ Shuffle → random.tsx `playRandom`), Library, HolidayTags; tv Home/Holiday/Library |
-| `GET /api/libraries/{id}/items?sort=&kind=&q=&match_status=` (comma list: `pending,unmatched` = Unidentified) | shows, movies, or (music) `kind=artist\|album\|track`; `sort=artist` for albums | Library, MusicLibrary |
+| `GET /api/libraries/{id}/music-home` → `{recent, week: {start, end, albums}, holidays: [{id, name, date, tracks}]}` · `GET /api/libraries/{id}/music-home/{recent\|week\|<holiday id>}/random` → `{type: "music", tracks}` | a music library's Home tab and its Shuffles | MusicHome.tsx; tv Music |
+| `GET /api/holidays` → `{next, recent, all}` · `GET /api/holidays/{which}/random?kind=episode\|movie` → `{type: "video", items}` (every one, random order, Specials included: Shuffle) · `GET /api/holidays/{next\|recent\|id}/items?library=&sort=title\|random&limit=` (no `limit` = every one) · `GET /api/items/{id}/holidays` · `PUT /api/items/{id}/holidays/{holiday} {tagged: true\|false\|null}` (admin) | Upcoming / Recent Holiday rows, pages and filters; admins' overrides | Home, HolidayPage (+ Shuffle → random.tsx `playRandom`), Library, HolidayTags; tv Home/Holiday/Library |
+| `GET /api/libraries/{id}/items?sort=&kind=&q=&match_status=&limit=&offset=` (comma list: `pending,unmatched` = Unidentified) | shows, movies, or (music) `kind=artist\|album\|track`; `sort=artist` for albums; no `limit` = every one (the web Library page relies on it) | Library, MusicLibrary |
 | `GET /api/libraries/{id}/genres` | a music library's genres `[{name, count}]` by name, count = artists (`?genre=` on `/items?kind=artist` lists them) | Music Genres tab |
-| `GET /api/items/{id}/top-tracks?limit=` | an artist's songs in this library in ListenBrainz's order, a play queue with `listens`, + `total`; asks ListenBrainz when its ranking is missing or older than 30 days | artist page, Top Songs page |
+| `GET /api/items/{id}/singles` | an artist's singles' songs (`music.single_sql`), oldest single first, a play queue with each single's `year` | artist page Singles |
+| `PUT`/`DELETE /api/settings/listenbrainz-token` | the admin's ListenBrainz user token (checked with ListenBrainz, never returned; `GET /api/settings` → `listenbrainz`) | Settings → Music identification |
+| `GET /api/items/{id}/top-tracks?limit=` | an artist's songs in this library in ListenBrainz's order, a play queue with `listens`, + `total`, + `token` ("missing"/"refused" when ListenBrainz wanted one); asks ListenBrainz when its ranking is missing or older than 30 days | artist page, Top Songs page |
 | `GET /api/genres` | every show/movie genre `[{name, count}]`, most titles first | Home, HomeSettings (genre rows) |
 | `GET /api/items?kind=show,movie&sort=&q=&genre=&limit=` | across all libraries; `kind` may also list artist/album/track | Home, Search, Detail ("more like this") |
 | `GET /api/items/{id}` | detail + `ancestors` + `children` (with `child_count`) + `files` (probe, playback; a movie's/episode's unprobed files are probed now) + `ids.musicbrainz` + `extra` | Detail, Player, Music pages |
@@ -705,6 +727,11 @@ at once. The how-to-get-a-key guide is a static page, `web/public/help/tmdb.html
 | `GET /api/files/{id}/opensubtitles?languages=` → `{what, by, results, account}` · `POST /api/files/{id}/opensubtitles {file_id, language, release, hearing_impaired}` → `{track, remaining, message}` | search for a file / download one as its track (409 no key, 429 daily limit, 502 OpenSubtitles failed) | FindSubtitles, TV Player |
 | `DELETE /api/files/{id}/subtitles/d<n>` | remove a downloaded subtitle (who downloaded it, or an admin) | FindSubtitles |
 | `GET /api/items/{id}/folders` (admin) → `{folders: [{path, files, missing}], more}` | a show's folders / a movie's files on the server | FixMatch |
+| `GET /api/libraries/{id}/items?duplicates=true` (admin; 403 otherwise) | a library's titles in Possible duplicates (`duplicates.title_ids`): the Duplicates filter chip | Library.tsx |
+| `GET /api/duplicates` (admin) → `[{type, kind, library, item_id, title, year, note, entries}]` | possible duplicates: `names` (one title with files found under different names), `copies`, `episode`, `libraries`, `same_title` | Duplicates.tsx |
+| `POST /api/items/{id}/split {key}` (admin) → `{item_id}` | split a show's episodes found under another show name (`show_names[].key`) out as a show of their own (kept apart, `unmatched` until Fix match); 409 unknown/only name. `GET /api/items/{id}` of a show has `show_names`; of a season, each episode child has `file_paths` | Detail (ShowNames, episode list) |
+| `POST /api/files/{id}/split` (admin) → `{item_id}` | take a movie's differently named file out as its own title (kept apart, `unmatched` until Fix match); 409 with the reason (own file, copies, only file, not a movie). `GET /api/items/{id}` of a movie with several files has `name`, `split_ok` and `split_name` (the title it would get) on each file | Detail (FileHead) |
+| `POST /api/items/{id}/remove-missing` (admin) → `{removed, kept, title_removed}` | forget a movie's/show's files gone from disk and the movie/episodes left without one; 409 while the library folder can't be reached; `GET /api/items/{id}` of a movie/show has `missing_files` | Detail (MissingFiles) |
 | `GET /api/files/{id}/audio?t=` | music converted to AAC (fMP4, `audio/mp4`) or FLAC (`audio/flac`, per `music_output`) from `t` | music.tsx |
 | `GET /api/images/{path}` | cached artwork (path-traversal checked) | everywhere |
 | `GET /theatre` → 308 `/theatre/`, `/theatre/…` | the TV page (`tv/dist`; installed `bams/theatre`), no fallback, page not cached (`TheatreFiles`) | — |
@@ -742,6 +769,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | `conftest.py` | `env` fixture (data dir + media dir + connection; resets guard roots), `unguarded` (temporarily lift the guard to mutate a media tree), `make_tree()`, `signed_in(app, name, admin)` (a TestClient with an account, signed in: every API test needs it) |
 | `test_devices.py` | /api/hello + server name (default from the first admin, admin-only, reset), link codes (approve, used/wrong codes, throttle, expiry), token sign-in, bearer requests, cookie cross-site still refused, CORS without credentials, media tickets (media-only, GET-only, forged/expired, end with the session; POST/DELETE on a ticket path with the token), traffic log shows the real path |
 | `test_editions.py` | edition names (and names that only look like one: "Uncut Gems", "The Final Cut"), editions kept apart from the plain title but matched to the same TMDB show, an older merge split by the next scan, movie editions |
+| `test_music_home.py` | Music Home: song holiday words (no false hits), upcoming holidays, release days from tags and MusicBrainz (reissue days passed over), sections and shuffles, 20 recent, leap day, not-music 400, manifests' holidays |
 | `test_holidays.py` | holiday dates (Easter, Hanukkah, Lunar New Year, nth weekdays against known years), next/recent (today = upcoming), word matching (no false hits), routes (rows, library filter, random), admin overrides (in/out/auto, 403 for viewers), the Unidentified filter, TMDB movie keywords stored and matched |
 | `test_switch.py` | Switch account: add/switch/remove (tokens only in HttpOnly cookies), wrong password and other sites refused, sign-out moves to the next account, sessions ended elsewhere drop off |
 | `test_auth.py` | hashing, 401 everywhere, first admin only from loopback, sign in/out, throttle, viewer 403s, users CRUD + last-admin rules, own password, cross-site refusal, v4 migration |
@@ -755,9 +783,12 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | `test_readonly.py` | 15 write attempts must all raise and leave the tree byte-identical; reads allowed; full scan leaves media untouched; root validation |
 | `test_parse.py` | hyphenated names (Catch-22 folder, Ant-Man/Spider-Man/Obi-Wan/She-Ra/9-1-1, "Naruto-01" stays an episode, lowercase scene groups), `title_folder`; real-world names: scene packs, nested packs (megapack/show/S03/release/…), Plex layout, friend's quoted format, multi-ep, ranges, id tags, release-tag brackets, extras with the season in their name, Series-N folders, movies; `guess()` cases (and where it gives up) |
 | `test_scanner.py` | grouping, idempotent rescan, moved file keeps its row, deleted → flagged, offline root, movie versions, no write lock while walking/hashing, unnumbered extras in season folders (+ merge), progress reports (done/total/bytes) + Scheduler record |
+| `test_duplicates.py` | Possible duplicates and Split out: a merge listed with both files on the page, the split title stays apart across rescans/matching/Fix match, copies and CD parts, an episode with two files, a file named like the movie in another film's folder, a season's episode files, a merged show split back |
+| `test_remove_missing.py` | Remove from BAMS on a title's page: a deleted movie removed (stays gone after a rescan), one missing version keeps the movie, a show loses only its missing episodes, a file back on disk kept, unreachable folder → 409, admins and movies/shows only |
 | `test_matcher.py` | fake TMDB (httpx.MockTransport): match, merge of two folders, episode fill, unmatched, no key sent to the image CDN, exact title beats a wrong year, franchise-prefix tail rule |
 | `test_api.py` | library CRUD/validation, fs browse, SPA fallback, key never returned, saving a key queues TV/movie libraries, cross-thread connection, movie-in-TV-library hint, library order + v7 migration, files are streamed but never offered for download (no route, no `download_url`, no file name) |
 | `test_stream.py` | audio channels, burn-in + GPU filter commands (NVENC; QSV/VAAPI/AMF chains, interlaced/unknown, failure memory), output_size with SAR, probe sar/field_order, copy-HLS command (temp_file, audio copy), a real remux over HLS (+ AC3 pass-through over HLS and live) through the API (5.1 AAC, segments from two runs line up); playback plan table (incl. transcode cases, Hi10P, no FFmpeg); encoder detection (order, platform, override, cache; the test uses the real options, VAAPI falls back to constant QP), encoder choice (fallback, env wins, API, restart); transcode filter chain + command, tone-map choice, GPU decode args, HLS command, DV profile from ffprobe; a real FFmpeg remux of a generated AC3 file, the live remux's audio starting at the keyframe (correlation with the original), an unprobed file probed when its episode is opened, and a real Xvid → H.264 transcode through the API (skipped if FFmpeg/an encoder is missing) |
+| `test_audio_lag.py` | files storing their sound 20 s behind the picture (HEVC; AAC 5.1 with a PCE = "unknown" layout, mono, stereo with no language and default=0): `audio_lags` finds them (not interleaved files), the old HLS command loses the sound, HLS segments from 0 and after a seek + the live stream carry it, the TV apps' copy-HLS (MPEG-TS and fMP4, from 0 and a run after a seek), the live remux (sound in the stream's first seconds, in step with the picture after a seek: correlation), through the API (real FFmpeg) |
 | `test_keyindex.py` | index keyframes = a full ffprobe read (MKV, MP4, faststart MP4, MOV; B-frames, a delayed video track), sparse Cues used and played as real TS copy-HLS (every segment exactly its frames, a seek first), an index listing a non-keyframe refused, a long file checked in three stretches, no index (piped MKV, fragmented MP4, AVI) → full read |
 | `test_copy_hls_playback.py` | what the TV apps get, real FFmpeg, MPEG-TS (Samsung) and fMP4 (Fire TV): an AC3 episode with sparse Cues played, paused past `IDLE` (asleep, segments gone), resumed, re-made and seeked; every segment exactly its frames, one clock for all runs (subtitle timing), sound covering each segment (incl. the first of a run started mid-file) and continuous within a run |
 | `test_hls.py` | playlists (master, copy), ladder; sessions against a fake FFmpeg (on-demand restarts, start position, superseded requests, failure → GPU-less retry, stop-ahead + pruning, Auto switch, copy numbering from the dry run + runs in their own folder, pieces at keyframes the list lacks joined to their segment, the last segment of a finished run (also from a leftover `.tmp` list), idle sleep + wake, a sleeping conversion gives its place up, limit), keyframe cache, a real Xvid HLS conversion through the API, settings API |
@@ -773,6 +804,10 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 |---|---|
 | Theatre mode: a remote's key, the mouse, screen size | `tv/src/pckeys.ts` (+ a row in `tv/test/pckeys.test.ts`), `pointer.ts`, `scale.ts`; anything PC-only checks `platform.pc()` |
 | Theatre mode: what a PC's browser plays, the fallback order | `tv/src/plan.ts` (`pcCaps`), `screens/Player.tsx` `begin` / `fail` |
+| What counts as a single (vs an album) | `music.SINGLE_MAX_TRACKS`, `music.single_sql` (MusicBrainz type `Single`, else track count); counts in `app.ITEM_SELECT` (`single`, `single_count`); labels `web/src/format.ts` `recordsLabel`/`sortSingles` (shared with the TV) |
+| Top Played Songs: which songs match ListenBrainz's ranking | `music.top_tracks` (recording id, title, `song_key`), `app.artist_top_tracks`; artists without an id: `music_match.match_artist` / `_artist_by_songs` |
+| Phones' full-screen music player | `web/src/components/FullPlayer.tsx` (+ `.fp*` CSS); online `NowPlaying.tsx`, offline `phone/App.tsx` `NowPlaying` / `OfflineQueue` (play order from the app's `Music.state` `order`) |
+| Theatre mode: the Quality menu (sizes, Auto, remembered choice) | `tv/src/screens/Player.tsx` `QUALITIES` / `qualityFor` / `chooseQuality`, `prefs.quality` |
 | Recognise a new naming pattern | `parse.py` (+ a case in `test_parse.py`, bump `PARSER_VERSION`) |
 | How hyphenated names are read | `parse._read` / `_protect` / `_GLUED` (what the other half may have been read as) |
 | OpenSubtitles: what's asked, how results are shown | `opensubtitles.lookup` / `_params` / `_result` / `search`; web `FindSubtitles.tsx`, TV `FindSubs` (`screens/Player.tsx`); languages in `web/src/subtitleLangs.ts` |
@@ -807,6 +842,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | What the traffic log records / how it rotates | record dict in `security.Gate`; `netflow.py` (`segment_size`, `SCAN_BUDGET`, `DEFAULT_MAX_BYTES`) |
 | When something counts as watched, what Continue Watching offers | admin settings via `watch.thresholds` (defaults `WATCHED_PERCENT`, `RESUME_AFTER`), `continue_watching`, `next_episode`; what "Remove from Continue Watching" hides and what brings it back: `hide_continue` + `taken_out` |
 | Long press: web / holding OK on the TV | web `useLongPress` in `components/Cards.tsx` (`LONG_PRESS`); TV `tv/src/hold.ts` (`HOLD_MS`, `NO_UP_WAIT`; any element with `data-hold` + `onContextMenu`), tests `tv/test/hold.test.ts` |
+| What counts as a possible duplicate / when a file can be split out | `duplicates.py` (`report`, `split_readings`, `split`), `matcher._merge_duplicate` |
 | What a hand identification can say / how links are read | `identify.py` (`manual_parsed`, `lookup`, `_TMDB_URL`), `IdentifyIn` in `app.py`, `Identify.tsx` |
 | Add a per-user preference | `auth.PREFS` (+ `auth._valid` if it isn't a bool) + `PrefsIn` in `app.py` + `Prefs` in `web/src/api.ts` / `DEFAULT_PREFS` in `auth.tsx` |
 | The watch list: what can go on it, order, how entries look | `watch.LISTABLE` / `add_to_list` / `watch_list`, route `get_watchlist` in `app.py`; merge + look `everywhere.listedOrder` / `listedLook` (shared with the TV); web `Cards.tsx` `ListToggle` / `ListedCard` / `listedPage`, `pages/Watchlist.tsx`; TV `ListMenu.tsx`, `screens/Watchlist.tsx`; default name `homeRows.WATCHLIST_NAME` |
@@ -816,7 +852,9 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | Add or change a Home row | `web/src/homeRows.ts` `defaultRows` (id, label, default place) + what it asks and how servers merge in `web/src/everywhere.ts` `homeSpecs`/`mergeRow` (web `pages/Home.tsx` and TV `tv/src/screens/Home.tsx` both use them); ids are saved in users' `home_rows`, so keep old ids stable |
 | Other BAMS servers in a client | web `web/src/servers.tsx` (connect, `rewrite` of links, `/r/:rid` scope; pages use `useScope()`), `components/RemoteSettings.tsx`; TV `tv/src/api.ts` (extras, `apiFor`/`mediaFor`), `screens/Settings.tsx`, Connect/Link (`adding`/`target`) |
 | How Home/Search merge servers | `web/src/everywhere.ts` (`newestFirst`, `interleave`, `continueOrder`, `mergeGenres`, `byTitle`) |
-| Music on the TV | `tv/src/music.tsx` (player), `tv/src/screens/Music.tsx` (pages, NowPlaying), media keys in `tv/src/App.tsx` |
+| Music on the TV | `tv/src/music.tsx` (player), `tv/src/screens/Music.tsx` (pages, NowPlaying, MusicHomeShelves), media keys in `tv/src/App.tsx`; the fireplace `tv/src/Fireplace.tsx` |
+| Music Home (sections, sizes, which songs are a holiday's) | server `app.py` `music_home` (`MUSIC_HOME_RECENT`, `MUSIC_HOME_HOLIDAY_DAYS`, `_this_week`), `holidays.songs`/`SONG_WORDS`, release days `music.fill_release_dates` + `music_match.match_album`; web `pages/MusicHome.tsx`, phone offline `phone/lib.ts` `musicHome` + `pages.tsx` `OfflineMusicHome`, TV `screens/Music.tsx` `MusicHomeShelves`; dates `web/src/format.ts` (`thisWeek`, labels; shared) + `test_music_home.py` |
+| The fireplace clip | `web/public/fireplace.mp4` + `tv/public/fireplace.mp4` (same file) and `fireplace-CREDITS.txt`; credit text in both `Fireplace.tsx` |
 | Recognise more sidecar subtitle names / languages | `subtitles.sidecars`, `subtitles.tracks` (`_FLAGS`), `subtitles.language`; VobSub: `vobsub_streams` |
 | Auto quality sizes | `hls.LADDER`, `hls.ladder` |
 | How far ahead / behind HLS works | `AHEAD`, `SOON`, `KEEP`, `SWITCHED`, `IDLE`, `FORGET` in `hls.py` (seconds) |

@@ -21,6 +21,7 @@ added later replaces embedded or downloaded art.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import logging
 import os
@@ -315,6 +316,7 @@ def rollup(con: sqlite3.Connection, lib_id: int) -> None:
                                  ELSE (SELECT MIN(t.year) FROM items t WHERE t.parent_id = items.id) END,
                      duration = (SELECT SUM(t.duration) FROM items t WHERE t.parent_id = items.id)
                    WHERE library_id=? AND kind='album'""", (lib_id,))
+    fill_release_dates(con, lib_id)
     for parent_kind, child_kind in (("album", "track"), ("artist", "album")):
         genres: dict[int, list[str]] = {}
         for r in con.execute("""SELECT c.parent_id p, c.genres g FROM items c
@@ -323,6 +325,58 @@ def rollup(con: sqlite3.Connection, lib_id: int) -> None:
             acc.extend(g for g in jload(r["g"]) if g not in acc)
         con.execute("UPDATE items SET genres=NULL WHERE library_id=? AND kind=?", (lib_id, parent_kind))
         con.executemany("UPDATE items SET genres=? WHERE id=?", [(jdump(g[:5]), p) for p, g in genres.items()])
+
+
+# ------------------------------------------------------------------ release dates (Music Home "Released This Week")
+
+_DATE_RE = re.compile(r"\s*(\d{4})-(\d{2})-(\d{2})")
+
+
+def full_date(v: object) -> str | None:
+    """'1994-11-21' (also the start of '1994-11-21T00:00:00') -> '1994-11-21'; a year or year-month alone -> None."""
+    m = _DATE_RE.match(str(v or ""))
+    if not m or not _YEAR_RE.match(m.group(1)):
+        return None
+    try:
+        return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+    except ValueError:
+        return None
+
+
+def release_date(year: int | None, *candidates: object) -> str | None:
+    """The first full date among `candidates` in the album's `year` (a date from another year is a reissue's)."""
+    for c in candidates:
+        d = full_date(c)
+        if d and (year is None or int(d[:4]) == year):
+            return d
+    return None
+
+
+def fill_release_dates(con: sqlite3.Connection, lib_id: int | None = None) -> None:
+    """Albums' release dates (`items.air_date`, 'YYYY-MM-DD'): identified albums keep MusicBrainz's (`match_album`);
+    the others, and identified ones MusicBrainz gave no day for, take the commonest full date in their tracks' tags
+    (originaldate first), in the album's year. None when no tag has a whole date."""
+    where, args = ("AND t.library_id=?", (lib_id,)) if lib_id is not None else ("", ())
+    found: dict[int, dict[str, int]] = {}
+    keep: set[int] = set()
+    for r in con.execute(f"""
+            SELECT al.id, al.year, al.match_status, al.air_date,
+                   json_extract(f.probe, '$.tags.originaldate') od, json_extract(f.probe, '$.tags.date') d
+            FROM items t JOIN items al ON al.id=t.parent_id
+            JOIN file_items fi ON fi.item_id=t.id JOIN files f ON f.id=fi.file_id
+            WHERE t.kind='track' AND json_valid(f.probe) {where}""", args):
+        if r["match_status"] in ("matched", "manual") and r["air_date"]:
+            keep.add(r["id"])  # MusicBrainz's date
+            continue
+        d = release_date(r["year"], r["od"], r["d"])
+        if d:
+            counts = found.setdefault(r["id"], {})
+            counts[d] = counts.get(d, 0) + 1
+    if lib_id is not None:
+        con.execute("""UPDATE items SET air_date=NULL WHERE library_id=? AND kind='album' AND air_date IS NOT NULL
+                       AND match_status NOT IN ('matched', 'manual')""", (lib_id,))
+    con.executemany("UPDATE items SET air_date=? WHERE id=?",
+                    [(max(c, key=lambda k: (c[k], k)), a) for a, c in found.items() if a not in keep])
 
 
 # ------------------------------------------------------------------ genres and popularity
@@ -358,26 +412,62 @@ def store_popular(con: sqlite3.Connection, artist_id: int, recordings: list[dict
                     (artist_id, jdump(ranking), now()))
 
 
+# Singles: an album MusicBrainz calls a "Single" (its release group's primary type); one it doesn't know (not identified,
+# or identified before the type was kept) is a single when it has at most this many tracks. EPs stay albums.
+SINGLE_MAX_TRACKS = 2
+
+
+def single_sql(a: str) -> str:
+    """SQL that is 1 when the album row aliased `a` is a single, else 0."""
+    typ = f"(CASE WHEN json_valid({a}.extra) THEN json_extract({a}.extra, '$.type') END)"
+    return (f"COALESCE({typ} = 'Single', (SELECT COUNT(*) FROM items st WHERE st.parent_id = {a}.id) "
+            f"BETWEEN 1 AND {SINGLE_MAX_TRACKS})")
+
+
+def single_ids(con: sqlite3.Connection, artist_id: int) -> list[int]:
+    """The artist's singles, oldest first."""
+    return [r[0] for r in con.execute(
+        f"SELECT a.id FROM items a WHERE a.parent_id=? AND a.kind='album' AND {single_sql('a')} "
+        "ORDER BY a.year IS NULL, a.year, a.title COLLATE NOCASE", (artist_id,))]
+
+
+# A version note after a song's title: "(2011 Remaster)", "[Live]", "- Radio Edit", "(feat. X)". ListenBrainz ranks the
+# song under its plain title, the files often carry the note.
+_VERSION_NOTE_RE = re.compile(r"\s*(?:[(\[][^()\[\]]*[)\]]|\s-\s.*)\s*$")
+
+
+def song_key(title: str | None) -> str:
+    """A song's title without its version notes, normalised: "Song - 2011 Remaster" and "Song (Live)" are "song".
+    A title that is only a note ("(Untitled)") keeps it."""
+    t = title or ""
+    while (shorter := _VERSION_NOTE_RE.sub("", t)) != t and title_key(shorter):
+        t = shorter
+    return title_key(t)
+
+
 def top_tracks(con: sqlite3.Connection, artist_id: int, limit: int) -> tuple[dict[int, int], int]:
     """The artist's songs in this library in ListenBrainz's order: {track id: listens worldwide} (at most `limit`), and
-    how many there are in all. A song is found by its MusicBrainz recording, else by title; several copies of one song
-    (an album and a best-of) count once."""
+    how many there are in all. A song is found by its MusicBrainz recording, else by title, else by title without
+    version notes (`song_key`); several copies of one song (an album and a best-of, a live take) count once."""
     r = con.execute("SELECT ranking FROM artist_popularity WHERE item_id=?", (artist_id,)).fetchone()
     by_mbid: dict[str, int] = {}
     by_title: dict[str, int] = {}
-    for t in con.execute("""SELECT t.id, t.mbid, t.title_key FROM items t JOIN items al ON al.id=t.parent_id
+    by_song: dict[str, int] = {}
+    for t in con.execute("""SELECT t.id, t.mbid, t.title, t.title_key FROM items t JOIN items al ON al.id=t.parent_id
                             WHERE al.parent_id=? AND t.kind='track' ORDER BY al.year IS NULL, al.year, t.id""", (artist_id,)):
         if t["mbid"]:
             by_mbid.setdefault(t["mbid"], t["id"])
         if t["title_key"]:
             by_title.setdefault(t["title_key"], t["id"])
+        if key := song_key(t["title"]):
+            by_song.setdefault(key, t["id"])
     found: dict[int, int] = {}
     seen: set[str] = set()
     for rec in (jload(r["ranking"]) if r else None) or []:
-        key = title_key(rec["title"])
-        if key in seen:  # the same song on several recordings: the best ranked one stands for it
+        key = song_key(rec["title"])
+        if not key or key in seen:  # the same song on several recordings: the best ranked one stands for it
             continue
-        track = by_mbid.get(rec["mbid"]) or by_title.get(key)
+        track = by_mbid.get(rec["mbid"]) or by_title.get(title_key(rec["title"])) or by_song.get(key)
         if track and track not in found:
             found[track] = rec["listens"]
             seen.add(key)

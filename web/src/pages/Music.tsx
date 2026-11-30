@@ -8,7 +8,7 @@ import { Backdrop, Poster } from "../components/Art";
 import { AlbumCard, ArtistCard } from "../components/Cards";
 import Icon from "../components/Icon";
 import MusicFixMatch from "../components/MusicFixMatch";
-import { fmtClock, fmtLength, plural } from "../format";
+import { fmtClock, fmtLength, noTopSongs, plural, recordsLabel, singleNote, sortSingles, type SingleSort, type SingleTrack } from "../format";
 import { useScope } from "../servers";
 import { useMusic } from "../music";
 import { PlayRandomButton } from "../random";
@@ -16,20 +16,22 @@ import { DownloadButton } from "../components/Download";
 import { AddToPlaylist, EditPlaylistDialog, NewPlaylistDialog } from "../components/Playlists";
 import { useReorder } from "../components/useReorder";
 import { useApi } from "../useApi";
+import MusicHome from "./MusicHome";
 
 // ------------------------------------------------------------------ library
 
 const ALBUM_SORTS = { artist: "Artist", title: "Title", year: "Year", added: "Recently added" } as const;
 const ARTIST_SORTS = { title: "Name", added: "Recently added" } as const;
 
-const TABS = { artist: "Artists", album: "Albums", playlist: "Playlists", genre: "Genres" } as const;
+// Home first (owner 2026-11-18); with no `view` in the address the page opens on it
+const TABS = { home: "Home", artist: "Artists", album: "Albums", playlist: "Playlists", genre: "Genres" } as const;
 type Tab = keyof typeof TABS;
 
 export function MusicLibrary({ lib }: { lib: ServerLibrary }) {
   const { libName } = useScope();
   // the tab and the genre are in the address: Back from an artist comes back to them
   const [params, setParams] = useSearchParams();
-  const tab: Tab = (params.get("view") as Tab) in TABS ? params.get("view") as Tab : "artist";
+  const tab: Tab = (params.get("view") as Tab) in TABS ? params.get("view") as Tab : "home";
   const genre = tab === "genre" ? params.get("genre") : null;
   const [albumSort, setAlbumSort] = useState<keyof typeof ALBUM_SORTS>("artist");
   const [artistSort, setArtistSort] = useState<keyof typeof ARTIST_SORTS>("title");
@@ -47,7 +49,7 @@ export function MusicLibrary({ lib }: { lib: ServerLibrary }) {
 
   const list = listed ? items ?? [] : [];
   const sorts = tab === "album" ? ALBUM_SORTS : ARTIST_SORTS;
-  const pick = (next: Tab, g?: string) => setParams({ ...(next === "artist" ? {} : { view: next }), ...(g ? { genre: g } : {}) }, { replace: true });
+  const pick = (next: Tab, g?: string) => setParams({ ...(next === "home" ? {} : { view: next }), ...(g ? { genre: g } : {}) }, { replace: true });
 
   return (
     <div className="page">
@@ -63,7 +65,7 @@ export function MusicLibrary({ lib }: { lib: ServerLibrary }) {
         </div>
         {tab === "playlist" ? (lists && mine && <span className="count">{plural(lists.length + mine.length, "playlist")}</span>)
           : listed ? items && <span className="count">{plural(list.length, kind)}</span>
-          : genres && <span className="count">{plural(genres.length, "genre")}</span>}
+          : tab === "genre" && genres && <span className="count">{plural(genres.length, "genre")}</span>}
         <PlayRandomButton className="btn ghost small page-random" path={`/api/libraries/${lib.id}/random`} />
         {listed && <label className="sort">
           Sort
@@ -74,6 +76,7 @@ export function MusicLibrary({ lib }: { lib: ServerLibrary }) {
           </select>
         </label>}
       </div>
+      {tab === "home" && <MusicHome libId={lib.id} />}
       {tab === "playlist" && (
         <>
           <div className="section-head playlists-head">
@@ -207,11 +210,12 @@ const lifeSpan = (x: ItemDetail["extra"]) => {
 
 function ArtistView({ item, reload }: { item: ItemDetail; reload: () => void }) {
   const tracks = item.children.reduce((n, a) => n + (a.child_count ?? 0), 0);
+  const albums = item.children.filter((a) => !a.single);
   return (
     <div className="detail music-detail">
       <Header item={item} kicker={item.extra.type === "Person" ? "Artist" : item.extra.type ?? "Artist"} round
         sub={<>
-          <span>{plural(item.children.length, "album")}</span>
+          <span>{recordsLabel(item)}</span>
           <span>{plural(tracks, "track")}</span>
           {lifeSpan(item.extra) && <span>{lifeSpan(item.extra)}</span>}
           {item.extra.country && <span>{item.extra.country}</span>}
@@ -220,11 +224,45 @@ function ArtistView({ item, reload }: { item: ItemDetail; reload: () => void }) 
         <Actions item={item} reload={reload} />
       </Header>
       <TopSongs item={item} />
-      <section className="music-section">
-        <h2>Albums</h2>
-        <div className="grid">{item.children.map((a) => <AlbumCard key={a.id} item={a} showArtist={false} />)}</div>
-      </section>
+      {albums.length > 0 && (
+        <section className="music-section">
+          <h2>Albums</h2>
+          <div className="grid">{albums.map((a) => <AlbumCard key={a.id} item={a} showArtist={false} />)}</div>
+        </section>
+      )}
+      {(item.single_count ?? 0) > 0 && <Singles item={item} />}
     </div>
+  );
+}
+
+const SINGLE_SORTS: Record<SingleSort, string> = { title: "Name", year: "Year" };
+const SINGLE_SORT_KEY = "bams.singlesSort";
+
+/** An artist's singles as a list of their songs, sorted by name or by the single's year (the choice is remembered). */
+function Singles({ item }: { item: ItemDetail }) {
+  const { data } = useApi<SingleTrack[]>(`/api/items/${item.id}/singles`);
+  const [sort, setSort] = useState<SingleSort>(() => {
+    try { return localStorage.getItem(SINGLE_SORT_KEY) === "title" ? "title" : "year"; } catch { return "year"; }
+  });
+  const pick = (v: SingleSort) => {
+    setSort(v);
+    try { localStorage.setItem(SINGLE_SORT_KEY, v); } catch { /* private window: just this page */ }
+  };
+  const tracks = data ? sortSingles(data, sort) : [];
+  return (
+    <section className="music-section singles">
+      <div className="section-head">
+        <h2>Singles</h2>
+        <label className="sort">
+          Sort
+          <select value={sort} onChange={(e) => pick(e.target.value as SingleSort)}>
+            {Object.entries(SINGLE_SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+      </div>
+      {!data ? <p className="muted">Loading…</p>
+        : <TrackList tracks={tracks} albumArtist={item.title} numbered note={(t) => singleNote(t as SingleTrack)} />}
+    </section>
   );
 }
 
@@ -242,7 +280,7 @@ function TopSongs({ item }: { item: ItemDetail }) {
         {data.total > TOP_SONGS && <Link to={to(`/top-songs/${item.id}`)} className="btn ghost small">See more</Link>}
       </div>
       {data.tracks.length ? <TrackList tracks={data.tracks} albumArtist={item.title} showAlbum numbered />
-        : <p className="muted">ListenBrainz has no listening stats for this artist's songs here.</p>}
+        : <p className={data.token ? "key-msg warn" : "muted"}>{noTopSongs(data)}</p>}
       <ListenBrainzCredit />
     </section>
   );
@@ -282,7 +320,7 @@ export function TopSongsPage() {
       </div>
       <section className="music-section">
         {data.tracks.length ? <TrackList tracks={data.tracks} albumArtist={artist.title} showAlbum numbered />
-          : <p className="muted">ListenBrainz has no listening stats for this artist's songs here.</p>}
+          : <p className={data.token ? "key-msg warn" : "muted"}>{noTopSongs(data)}</p>}
         <ListenBrainzCredit />
       </section>
     </div>
@@ -295,9 +333,11 @@ function Equalizer() {
 
 /** Track rows. Clicking one plays the list from there. `edit`: one of your playlists, whose rows can be dragged
  *  into another order (by their handle) and taken out. */
-export function TrackList({ tracks, albumArtist, showAlbum = false, numbered = false, edit }: {
+export function TrackList({ tracks, albumArtist, showAlbum = false, numbered = false, note, edit }: {
   /** numbered: number rows by their place in the list (a playlist), not by their track number */
   tracks: QueueTrack[]; albumArtist?: string; showAlbum?: boolean; numbered?: boolean;
+  /** what the row's second line says after the performer, instead of the album (Singles: the single and its year) */
+  note?: (t: QueueTrack) => string | null;
   edit?: { move: (from: number, to: number) => void; remove: (i: number) => void };
 }) {
   const music = useMusic();
@@ -330,9 +370,10 @@ export function TrackList({ tracks, albumArtist, showAlbum = false, numbered = f
               </span>
               <span className="track-text">
                 <span className="track-title">{t.title}</span>
-                {(performer || showAlbum) && (
-                  <span className="muted track-sub">{[performer, showAlbum ? t.album : null].filter(Boolean).join(" · ")}</span>
-                )}
+                {(() => {
+                  const sub = [performer, note ? note(t) : showAlbum ? t.album : null].filter(Boolean).join(" · ");
+                  return sub ? <span className="muted track-sub">{sub}</span> : null;
+                })()}
               </span>
               {t.playback.mode === "transcode" && (
                 <span className="np-badge" title={`Converted to ${t.playback.output === "flac" ? "FLAC" : "AAC"} while streaming`}>Converted</span>
@@ -461,7 +502,7 @@ export function PlaylistPage() {
               <button className="btn primary" onClick={() => music.playTracks(p.tracks)}><Icon name="play" /> Play</button>
               <button className="btn ghost" onClick={() => music.playTracks(p.tracks, 0, true)}><Icon name="shuffle" /> Shuffle</button>
               <MakeCopy p={p} />
-              <DownloadButton kind="playlist" id={p.id} title={p.name} what=" playlist" />
+              <DownloadButton kind="playlist" id={p.id} title={p.name} what=" playlist" updatable />
             </div>
           )}
         </div>
@@ -536,7 +577,7 @@ export function UserPlaylistPage() {
               <button className="btn ghost" onClick={() => music.playTracks(p.tracks, 0, true)}><Icon name="shuffle" /> Shuffle</button>
             </>}
             <button className="btn ghost" onClick={() => setEditing(true)}><Icon name="edit" /> Edit</button>
-            {p.tracks.length > 0 && <DownloadButton kind="user_playlist" id={p.id} title={p.name} what=" playlist" />}
+            {p.tracks.length > 0 && <DownloadButton kind="user_playlist" id={p.id} title={p.name} what=" playlist" updatable />}
             {deleting ? (
               <span className="confirm">
                 Delete {p.name}? Its songs stay in your library.

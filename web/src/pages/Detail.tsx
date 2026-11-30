@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary } from "../api";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary, type RemoveMissingResult } from "../api";
 import { Backdrop, Poster } from "../components/Art";
 import { ListToggle, PlayBadge, PosterCard, progressOf } from "../components/Cards";
 import { DownloadButton } from "../components/Download";
@@ -15,7 +15,89 @@ import { useApi } from "../useApi";
 import { MusicDetail } from "./Music";
 import { PlayRandomButton } from "../random";
 
-function TechInfo({ f }: { f: FileInfo }) {
+/** Admins: a show holding episodes found under other show names (a series folded into its sequel series on
+ *  matching), each name with a Split out that makes its episodes a show of their own. */
+function ShowNames({ item }: { item: ItemDetail }) {
+  const { call, to } = useScope();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const names = item.show_names ?? [];
+  if (names.length < 2) return null;
+  const split = (key: string) => {
+    setErr(null);
+    call.post<{ item_id: number }>(`/api/items/${item.id}/split`, { key })
+      .then((r) => navigate(to(`/title/${r.item_id}`))).catch((e) => setErr((e as Error).message));
+  };
+  return (
+    <div className="tech show-names">
+      <div className="tech-file">
+        <strong>Episodes found under {names.length} show names</strong>
+        <span className="muted">They were taken for the same show and shown as one. If one is another show, split it out,
+          then pick its title with Fix match.</span>
+      </div>
+      {names.map((n) => (
+        <div key={n.key} className="tech-file">
+          <div className="tech-file-line">
+            <strong>{n.name}</strong><span className="muted">{n.files} {n.files === 1 ? "file" : "files"}</span>
+            <span className="spacer" />
+            {n.split_ok && asking !== n.key && (
+              <button className="btn ghost small" onClick={() => setAsking(n.key)}>Split out</button>)}
+          </div>
+          <code>{n.example}</code>
+          {asking === n.key && (
+            <div className="missing-confirm">
+              <span>Make <strong>{n.name}</strong> a show of its own? It won't be merged again; pick its TMDB title
+                with Fix match.</span>
+              <button className="btn primary small" onClick={() => split(n.key)}>Split out</button>
+              <button className="btn ghost small" onClick={() => setAsking(null)}>Cancel</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {err && <p className="key-msg bad">{err}</p>}
+    </div>
+  );
+}
+
+/** One of a movie's several files: what its name says, where it is, and (admins) "Split out" when it was found
+ *  under another name and folded into this movie on matching. */
+function FileHead({ f, admin, done }: { f: FileInfo; admin: boolean; done: (newId?: number) => void }) {
+  const { call } = useScope();
+  const [asking, setAsking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const split = () => {
+    setErr(null);
+    call.post<{ item_id: number }>(`/api/files/${f.id}/split`, {})
+      .then((r) => done(r.item_id)).catch((e) => setErr((e as Error).message));
+  };
+  return (
+    <div className="tech-file">
+      <div className="tech-file-line">
+        <strong>{f.name ?? f.path.split("/").pop()}</strong>
+        {!f.available && <span className="status-pill warn">missing</span>}
+        <span className="spacer" />
+        {admin && f.split_ok && !asking && (
+          <button className="btn ghost small" onClick={() => setAsking(true)}
+            title={`Make it a movie of its own: ${f.split_name ?? f.name}`}>Split out</button>)}
+      </div>
+      <code>{f.path}</code>
+      {f.split_name && f.split_name !== f.name && (
+        <span className="muted">Its folder says <strong>{f.split_name}</strong>.</span>)}
+      {asking && (
+        <div className="missing-confirm">
+          <span>Make <strong>{f.split_name ?? f.name}</strong> a movie of its own? It won't be merged again; pick its TMDB title with
+            Fix match.</span>
+          <button className="btn primary small" onClick={split}>Split out</button>
+          <button className="btn ghost small" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      )}
+      {err && <p className="key-msg bad">{err}</p>}
+    </div>
+  );
+}
+
+function TechInfo({ f, head }: { f: FileInfo; head?: ReactNode }) {
   const p = f.probe;
   const rel = f.release ?? {};
   const video = p?.video
@@ -29,6 +111,7 @@ function TechInfo({ f }: { f: FileInfo }) {
   return (
     <>
       <dl className="tech">
+        {head}
         <div><dt>Playback</dt><dd><PlayBadge method={f.playback.method} /></dd></div>
         <div><dt>Video</dt><dd>{video}</dd></div>
         <div><dt>Audio</dt><dd>{audio}</dd></div>
@@ -67,6 +150,63 @@ function WatchedButton({ item, watched, done, small }: { item: ItemSummary; watc
     </button>
   ) : (
     <button className="btn ghost" onClick={toggle}><Icon name={watched ? "eyeOff" : "check"} /> {label}{what}</button>
+  );
+}
+
+/** Admins: this movie's/show's files the last scan didn't find (deleted or moved), and a way to forget them.
+ *  Removing a whole movie (or every episode) takes the title out of BAMS. Media folders are never touched. */
+function MissingFiles({ item, done }: { item: ItemDetail; done: () => void }) {
+  const { call, to } = useScope();
+  const nav = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const n = item.missing_files ?? 0;
+  const all = item.kind === "movie" ? n >= item.files.length : n >= (item.episodes ?? 0) && n > 0;
+  if (!n && !msg) return null;
+
+  const remove = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await call.post<RemoveMissingResult>(`/api/items/${item.id}/remove-missing`);
+      if (r.title_removed) {
+        nav(to(`/library/${item.library_id}`), { replace: true });
+        return;
+      }
+      setAsking(false);
+      setMsg({ text: r.kept ? `Removed ${r.removed}. ${r.kept} ${r.kept === 1 ? "is" : "are"} back on disk and stayed.`
+        : `Removed ${r.removed} missing ${r.removed === 1 ? "file" : "files"}.` });
+      done();
+    } catch (e) {
+      setMsg({ text: (e as Error).message, bad: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const files = `${n} ${n === 1 ? "file" : "files"}`;
+  return (
+    <div className="missing-files">
+      {n > 0 && (
+        <p className="key-msg warn">
+          {item.kind === "movie" ? (all ? "This movie's file is" : `${files} of this movie are`)
+            : `${files} of this show ${n === 1 ? "is" : "are"}`} no longer on disk (deleted, or moved out of the library).
+        </p>
+      )}
+      {n > 0 && !asking && (
+        <button className="btn ghost small" onClick={() => setAsking(true)}><Icon name="close" size={14} /> Remove from BAMS</button>)}
+      {asking && (
+        <div className="missing-confirm">
+          <span>{all ? `Remove ${item.title} from BAMS? Its watch progress goes too.`
+            : `Forget the missing ${n === 1 ? "file" : "files"}${item.kind === "show" ? " and the episodes left without one" : ""}?`}
+            {" "}Nothing in your media folders is touched.</span>
+          <button className="btn primary small" disabled={busy} onClick={remove}>{busy ? "Removing…" : "Remove"}</button>
+          <button className="btn ghost small" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      )}
+      {msg && <p className={`key-msg ${msg.bad ? "bad" : "ok"}`}>{msg.text}</p>}
+    </div>
   );
 }
 
@@ -109,6 +249,11 @@ function Episodes({ season, picked, onChange, admin }: { season: ItemSummary; pi
                 <div className="ep-meta">{[sxe(e.season_number!, e.episode_number), e.air_date?.slice(0, 4),
                   e.runtime ? `${e.runtime}m` : null].filter(Boolean).join(" · ")}</div>
                 {e.overview && <p>{e.overview}</p>}
+                {e.file_paths?.map((f) => (
+                  <div key={f.path} className="ep-file" title={f.path}>
+                    <code>{f.path}</code>{!f.available && <span className="status-pill warn">missing</span>}
+                  </div>
+                ))}
               </div>
               <span className="ep-time">{[e.air_date?.slice(0, 4), e.runtime ? `${e.runtime}m` : null].filter(Boolean).join(" · ")}</span>
               <ListToggle small item={e} />
@@ -132,6 +277,7 @@ function Episodes({ season, picked, onChange, admin }: { season: ItemSummary; pi
 export default function Detail() {
   const { id } = useParams();
   const { to, remote } = useScope();
+  const navigate = useNavigate();
   const [search] = useSearchParams();
   const wantSeason = Number(search.get("season")) || null;  // ?season=<season id> (Continue Watching's episode line)
   const pickedEpisode = Number(search.get("episode")) || null;  // &episode=<id>: pointed out (from the watch list)
@@ -210,7 +356,19 @@ export default function Detail() {
               <a className="btn ghost" href={`https://www.imdb.com/title/${item.ids.imdb}/`} target="_blank" rel="noreferrer">IMDb</a>
             )}
           </div>
-          {item.kind === "movie" && file && <TechInfo f={file} />}
+          {admin && <MissingFiles item={item} done={reload} />}
+          {admin && item.kind === "show" && <ShowNames item={item} />}
+          {item.kind === "movie" && item.files.length === 1 && <TechInfo f={item.files[0]}
+            head={<FileHead f={item.files[0]} admin={admin} done={() => reload()} />} />}
+          {item.kind === "movie" && item.files.length > 1 && (
+            <div className="tech-files">
+              <p className="tech-note">This movie has {item.files.length} files.</p>
+              {item.files.map((f) => (
+                <TechInfo key={f.id} f={f} head={<FileHead f={f} admin={admin}
+                  done={(id) => (id ? navigate(to(`/title/${id}`)) : reload())} />} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

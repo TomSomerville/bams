@@ -14,8 +14,8 @@ import { PlayRandomButton } from "../random";
 const SORTS = { added: "Recently added", title: "Title", year: "Year", rating: "Rating" } as const;
 
 /** The filter chips above the titles: a genre, the upcoming / recent holiday (its movies, or a show library's
- *  episodes), or (admins) titles not identified on TMDB yet. */
-type Filter = { genre: string } | "next" | "recent" | "unidentified" | null;
+ *  episodes), or (admins) titles not identified on TMDB yet, or titles in Settings → Possible duplicates. */
+type Filter = { genre: string } | "next" | "recent" | "unidentified" | "duplicates" | null;
 const UNIDENTIFIED = "pending,unmatched";
 
 export default function Library() {
@@ -39,12 +39,15 @@ export default function Library() {
   const { data: holidayItems } = useApi<ShownItem[]>(lib && which ? holidayPath(which, { library: lib.id }) : null);
   const { data: unidentified, reload: reloadUnidentified } = useApi<ItemSummary[]>(
     lib && !isMusic && admin ? `/api/libraries/${id}/items?sort=${sort}&match_status=${UNIDENTIFIED}` : null);
+  const { data: duplicates } = useApi<ItemSummary[]>(
+    lib && !isMusic && admin ? `/api/libraries/${id}/items?sort=${sort}&duplicates=true` : null);
   const [fixing, setFixing] = useState<ItemDetail | null>(null);
   const { call } = useScope();
   const fix = async (i: ItemSummary) => setFixing(await call.get<ItemDetail>(`/api/items/${i.id}`));
 
   const genres = useMemo(() => [...new Set((items ?? []).flatMap((i) => i.genres))].sort(), [items]);
-  const list = filter === "unidentified" ? unidentified ?? [] : (items ?? []).filter((i) => !genre || i.genres.includes(genre));
+  const list = filter === "unidentified" ? unidentified ?? [] : filter === "duplicates" ? duplicates ?? []
+    : (items ?? []).filter((i) => !genre || i.genres.includes(genre));
   const noun = lib?.type === "movie" ? "movies" : "shows";
 
   if (error) return <div className="page"><p className="key-msg bad">{error}</p></div>;
@@ -78,7 +81,7 @@ export default function Library() {
           <UnrecognizedFiles libraryId={lib.id} onChange={reload} />
         </>
       )}
-      {tab === "titles" && (genres.length > 1 || holidays || (unidentified?.length ?? 0) > 0) && (
+      {tab === "titles" && (genres.length > 1 || holidays || (unidentified?.length ?? 0) > 0 || (duplicates?.length ?? 0) > 0) && (
         <div className="chips">
           <button className={`chip ${!filter ? "on" : ""}`} onClick={() => setFilter(null)}>All</button>
           {holidays && (["next", "recent"] as const).map((w) => (
@@ -90,6 +93,11 @@ export default function Library() {
             <button className={`chip ${filter === "unidentified" ? "on" : ""}`} onClick={() => setFilter("unidentified")}
               title="Not identified on TMDB yet: pick one to fix its match">
               Unidentified<span className="tab-count">{unidentified?.length ?? 0}</span></button>
+          )}
+          {admin && ((duplicates?.length ?? 0) > 0 || filter === "duplicates") && (
+            <button className={`chip ${filter === "duplicates" ? "on" : ""}`} onClick={() => setFilter("duplicates")}
+              title="May be in the library twice, or hide a second film: open one to see all its files">
+              Duplicates<span className="tab-count">{duplicates?.length ?? 0}</span></button>
           )}
           {genres.length > 1 && genres.map((g) => (
             <button key={g} className={`chip ${genre === g ? "on" : ""}`} onClick={() => setFilter({ genre: g })}>{g}</button>
@@ -106,6 +114,12 @@ export default function Library() {
       </>}
       {tab === "titles" && filter === "unidentified" && (
         <p className="muted">Not identified on TMDB yet: pick one to search TMDB and fix its match.</p>
+      )}
+      {tab === "titles" && filter === "duplicates" && (
+        <p className="muted">{duplicates?.length ? "May be in the library twice, or hold files of another film (they show as " +
+          "one title). Open one to see all its files; on a movie, Split out takes a file that's another film out. " +
+          "Settings → Possible duplicates says why each one is listed."
+          : `No possible duplicates in this library.`}</p>
       )}
       {tab === "titles" && !which && <>
         {items && !items.length && <p className="muted">No {noun} found in this library yet.</p>}

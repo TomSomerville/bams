@@ -146,6 +146,12 @@ export type ItemSummary = {
   parent_title?: string | null;
   /** seconds */
   duration?: number | null;
+  /** albums: the day it first came out, "YYYY-MM-DD", when known (MusicBrainz or the tags) */
+  released?: string | null;
+  /** albums: a single (MusicBrainz says so, or it has at most 2 tracks and MusicBrainz doesn't know it) */
+  single?: boolean;
+  /** artists: how many of their albums (child_count) are singles */
+  single_count?: number;
   // tracks
   track_number?: number | null;
   disc_number?: number | null;
@@ -161,6 +167,8 @@ export type ItemSummary = {
   unwatched?: number;
   /** movies, shows, seasons, episodes: on the signed-in user's watch list (absent: music, or an older server) */
   watchlist?: boolean;
+  /** episodes in a season's details: where the file(s) are */
+  file_paths?: EpisodeFile[];
 };
 
 /** Continue Watching: stopped part-way ("resume") or the next episode of a show ("next"). */
@@ -250,6 +258,12 @@ export type FileInfo = {
   available: boolean;
   probe: Probe | null;
   release: Record<string, string> | null;
+  /** movies with several files: "Title (Year)" as this file's own name gives it */
+  name?: string;
+  /** movies with several files: this one was named differently and can be split out (POST /api/files/:id/split) */
+  split_ok?: boolean;
+  /** with split_ok: the title it would get (its own name, or its folder's when the file is named like the movie) */
+  split_name?: string;
   playback: {
     method: PlayMethod;
     /** "file": original bytes, seek with Range. "remux": video copied + audio converted to AAC; seek with ?t=.
@@ -299,7 +313,29 @@ export type ItemDetail = ItemSummary & {
   next_id?: number | null;
   /** movies/episodes: the player may offer "Check OpenSubtitles" (this server has an OpenSubtitles API key) */
   opensubtitles?: boolean;
+  /** movies/shows: files the last scan didn't find (admins can remove them: POST /api/items/:id/remove-missing) */
+  missing_files?: number;
+  /** shows: episodes found under several show names (folded together on matching); admins split one out
+   *  (POST /api/items/:id/split {key}). Empty for a show with one name. */
+  show_names?: { key: string; name: string; files: number; example: string; split_ok: boolean }[];
 };
+/** An episode in its season's details (GET /api/items/:season): where its file(s) are in the library folder */
+export type EpisodeFile = { path: string; available: boolean };
+/** Settings → Possible duplicates (GET /api/duplicates, admins). */
+export type DuplicateGroup = {
+  /** names: one title holding files found under different names (folded together on matching) · copies: one movie,
+   *  several files of the same name · episode: one episode, several files · libraries: one TMDB title in several
+   *  libraries · same_title: separate titles with the same name and year */
+  type: "names" | "copies" | "episode" | "libraries" | "same_title";
+  kind: "movie" | "show";
+  library: string | null;
+  item_id: number;
+  title: string;
+  year: number | null;
+  note: string;
+  entries: { label: string; path?: string; file_id?: number; item_id?: number; available?: boolean; size?: number }[];
+};
+export type RemoveMissingResult = { removed: number; kept: number; title_removed: boolean };
 
 /** What a file is, entered by hand (PUT /api/files/:id/identify). No episodes = an extra in that season. */
 export type Identification = {
@@ -349,6 +385,16 @@ export type MbResult = {
 };
 
 /** One playable track, as /api/items/{id}/tracks returns them (an artist's, an album's, or one track). */
+/** A music library's Home tab (`GET /api/libraries/{id}/music-home`). */
+export type MusicHome = {
+  /** the latest albums added, newest first (20 at most) */
+  recent: ItemSummary[];
+  /** albums first released this calendar week (Sunday to Saturday, dates "YYYY-MM-DD"), any year */
+  week: { start: string; end: string; albums: ItemSummary[] };
+  /** each holiday of the coming weeks that has songs here, soonest first */
+  holidays: { id: string; name: string; date: string; tracks: QueueTrack[] }[];
+};
+
 export type QueueTrack = {
   id: number;
   title: string;
@@ -376,7 +422,11 @@ export type MusicGenre = { name: string; count: number };
 
 /** GET /api/items/:id/top-tracks: the artist's songs in this library, most listened to worldwide first (ListenBrainz;
  *  `total`: all of them, the list stops at `limit`). */
-export type TopTracks = { tracks: (QueueTrack & { listens: number })[]; total: number };
+export type TopTracks = {
+  tracks: (QueueTrack & { listens: number })[]; total: number;
+  /** ListenBrainz wanted a token: none is set ("missing") or it refused the server's ("refused"). Older servers: absent. */
+  token?: "missing" | "refused" | null;
+};
 
 export type PlaylistSummary = {
   id: number;

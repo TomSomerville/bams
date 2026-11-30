@@ -26,6 +26,10 @@ class App : Application() {
     /** background work that touches the network or the disk, one task at a time (keeps the catalog consistent) */
     val io = Executors.newSingleThreadExecutor()
 
+    /** the pages' own disk reads (a music queue's files, manifests): never behind `io`, which can be waiting on a
+     *  server that's out of reach */
+    val musicIo = Executors.newSingleThreadExecutor()
+
     override fun onCreate() {
         super.onCreate()
         servers = Servers(this)

@@ -3,6 +3,245 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.27.3 (2026-11-28)
+
+### Added
+- **Episodes show their file.** On a show's page each episode lists where its file is in the library (marked when
+  it's missing).
+- **Split out for shows.** When two shows were taken for the same one on TMDB (a series and its sequel series, say)
+  and shown as one, the show's page lists the show names its episodes were found under, for admins. **Split out** on
+  one makes those episodes a show of their own; it stays apart after rescans. Pick its title with **Fix match** (and
+  fix the other one's too if it took the wrong name). Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.27.2 (2026-11-28)
+
+### Added
+- **A movie's file name and folder on its page.** The details box under the buttons now starts with the file's name
+  and where it is in the library, also for movies with just one file.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.27.1 (2026-11-28)
+
+### Fixed
+- **Split out works on a file filed under another film's folder.** A file named like the movie but sitting in another
+  film's folder (for example `Other Film (2026)/Film (2008).mkv`) was taken for a copy, and its movie page offered no
+  **Split out**. The page now says what the folder says, and **Split out** makes it a movie named after the folder.
+
+### Added
+- **Duplicates filter.** Movie and TV library pages have a **Duplicates** chip next to Unidentified (admins), listing
+  the library's titles from Settings → Possible duplicates.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.27.0 (2026-11-28)
+
+### Added
+- **Possible duplicates.** Settings has a new list for admins of titles that may be in your libraries twice. It shows
+  files with different names that were taken for the same film or show and shown as one (the other one seemed to be
+  missing), a film or episode with several files, the same title in more than one library, and separate titles with
+  the same name.
+- **Every file of a movie on its page.** A movie with more than one file shows each file in its own box, with its name,
+  where it is, and its playback, video, audio and subtitle details.
+- **Split out.** On a file that was folded into the wrong movie, admins can press **Split out** to make it a movie of
+  its own. It stays apart after rescans; pick its title with **Fix match**. Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.26.0 (2026-11-28)
+
+### Added
+- **Remove a movie you deleted.** When a movie's or show's files are gone from disk, admins see a note on its page with
+  a **Remove from BAMS** button. It removes the movie (or the show's missing episodes) from BAMS. Each file is checked
+  again first: nothing is removed while the library folder can't be reached, and a file that's back stays. Scans still
+  never remove anything by themselves. Your media folders aren't touched.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.25.6 (2026-11-28)
+
+### Fixed
+- **A holiday with more than 500 titles stopped partway through.** A holiday's page, and a library's holiday filter,
+  only listed its first 500 movies and episodes. They now list every one.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.25.5 (2026-11-27)
+
+### Fixed
+- **A library with more than 500 titles stopped partway through.** In the browser, a big Movies (or TV) library page
+  only scrolled as far as its 500th title, partway through the alphabet, although search found the rest. It now lists
+  every title.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.25.4 (2026-11-27)
+
+### Fixed
+- **The browser left full screen when the next episode started.** Watching a show full screen in the browser, the
+  player dropped out of full screen whenever it went on to the next episode, on its own or with Next episode. It now
+  stays full screen.
+
+Update the server only: the TV and Android apps aren't affected.
+
+## 0.25.3 (2026-11-25)
+
+### Fixed
+- **Some videos played without sound when the server converted them.** Files that keep their sound far from the
+  picture inside the file (some converters write them that way) lost their sound whenever BAMS converted them: in
+  browsers that can't play the video as it is (for example HEVC in a browser without HEVC), on the Samsung and Fire TV
+  apps, and in the browser's fallback stream. Playing the file directly (the Android app) was fine. BAMS now spots
+  such files and reads their sound separately, from the start and after a seek.
+
+Update the server only: the TV and Android apps get the fix from it.
+
+## 0.25.2 (2026-11-19), Android app 0.2.13
+
+### Fixed
+- **The fireplace closed itself after a second** on phones, in the Android app and wherever it went full screen: the
+  player's clock redrawing the screen made it leave full screen, which closes the fireplace. It now stays until you
+  close it.
+
+Update the server and the Android app (0.2.13, for the fireplace in Downloads). The TV apps didn't have the problem.
+
+## 0.25.1 (2026-11-19), Android app 0.2.12, TV apps 0.19.1
+
+### Changed
+- **A new fireplace video.** The fireplace now shows logs burning behind a fireplace's glass ("Kaminfeuer" by Larvis,
+  CC BY-SA 4.0), without the shadows and bars in front of the old clip. The loop is shared under the same license.
+
+Update the server, the Android app (0.2.12) and the Fire TV app (0.19.1): each carries its own copy of the video. The
+Samsung TV app (0.19.1) comes separately.
+
+## 0.25.0 (2026-11-18), Android app 0.2.11, TV apps 0.19.0
+
+### New
+- **Music Home.** Music libraries open on a new **Home** tab (Artists, Albums, Playlists and Genres are still there),
+  in the browser, the Android app (online and in Downloads) and the TV apps / theatre mode:
+  - **Recently Added**: the 20 albums added last.
+  - **Released This Week**: albums first released this week (Sunday to Saturday) in any year, with their day. The
+    day comes from MusicBrainz, or from the files' tags for albums that aren't identified; albums known only by
+    their year can't show here.
+  - **Upcoming Holiday**: one section for each holiday of the next 45 days that has songs, e.g. Thanksgiving and
+    Christmas. A song counts when its title, its album's title or its genre names the holiday, or when it's a carol
+    everyone knows ("Silent Night", "Jingle Bell Rock", "Feliz Navidad"…).
+  - Each section has a **Shuffle** of all its songs.
+- **The fireplace.** A new fire button in the music player (beside Add to playlist and Play queue; in the bar at the
+  bottom on computers and TVs) shows a crackling yule log full screen while the music goes on. Back closes it; the
+  screen stays on while it shows. The video is "Mount Rainier Holiday Hearth" by Mount Rainier National Park (CC BY
+  3.0).
+
+In the Android app's Downloads, Released This Week and the holiday sections need downloads made with this server:
+press **Update** on older music downloads. Update the server, the Android app (0.2.11: keeps the screen on for the
+fireplace) and the Fire TV app (0.19.0). The Samsung TV app (0.19.0) comes separately.
+
+## Android app 0.2.10 (2026-11-11, on the 0.24.3 release)
+
+### Changed
+- **No white circle behind the logo when the app starts.** The app has a proper Android icon now: the BAMS logo on
+  the app's own dark background, so Android 12 and newer show just the logo on the start screen. On the home screen
+  the icon looks as before, filling the icon shape properly.
+
+Only the Android app changes; the server stays on 0.24.3.
+
+## 0.24.3 (2026-11-11), Android app 0.2.9
+
+### Changed
+- **Music artwork on phones: three to a row again**, still with the smaller names. Four made an artist's counts
+  ("10 albums, 44 singles") too cramped to read; now they always show in full (on a narrow phone they take a second
+  line). Albums keep their artist and year on one line.
+
+Update the server and the Android app to 0.2.9 (its offline pages).
+
+## 0.24.2 (2026-11-11), Android app 0.2.8
+
+### Changed
+- **Smaller music artwork on phones.** Artists (round) and albums (square) show four to a row instead of three, with
+  smaller names and one-line captions, so more fit on the screen: the Music tabs, an artist's albums, and the
+  Android app's offline Downloads. Computers and TVs are unchanged.
+
+Update the server (the app's online pages come from it) and the Android app to 0.2.8 (its offline pages).
+
+## 0.24.1 (2026-11-11)
+
+### Fixed
+- **Top Played Songs was empty for many artists.** ListenBrainz now refuses requests without a token for artists
+  it hasn't looked up lately ("Due to bad actors and AI scrapers…"). Settings → Music identification has a new
+  **ListenBrainz token** box: sign in at listenbrainz.org with a MusicBrainz account, copy your free "User token" from
+  listenbrainz.org/settings and paste it there. BAMS checks it with ListenBrainz before saving and never shows it
+  again. Until one is set, Top Played Songs says why it's empty instead of "no listening stats".
+
+Update the server with the new installer, then add the token. The phone and TV apps don't change.
+
+## 0.24.0 (2026-11-11)
+
+### Added
+- **Singles apart from albums.** Under each artist the count now says "2 albums, 3 singles", and the artist page lists
+  the singles under the albums as songs (run time, add to playlist, and download in the Android app), sorted by year
+  or by name. A single is what MusicBrainz calls one; a release MusicBrainz doesn't know counts as a single when it
+  has one or two tracks. EPs stay with the albums. On the web, in the Android app online and in theatre mode.
+
+Update the server with the new installer; no rescan needed. The Android, Samsung and Fire TV apps don't change (the
+Samsung and Fire TV apps get the Singles list with their next build).
+
+## 0.23.1 (2026-11-11), Android app 0.2.7
+
+### Added
+- **Update for downloaded playlists.** A playlist on the phone (one of yours, or an imported one) gets an Update button
+  next to "Downloaded": the phone fetches the songs added since and lets go of the songs taken out (unless another
+  download, an album say, still has them); the rest stays as it is. Edit a playlist, press Update, done.
+
+### Fixed
+- **Android app: Downloads crashed with a big music library.** Opening it built one message with every download's
+  details (tens of MB with thousands of songs) and the app ran out of memory, every time. The page now gets each
+  download's details on its own, in pieces, and the app no longer keeps them all in memory.
+
+Update the server with the new installer (the Update button comes with it) and the Android app to 0.2.7 (it lets go
+of songs taken out; 0.2.6 only adds new ones). The Samsung and Fire TV apps don't change.
+
+## 0.23.0 (2026-11-11), Android app 0.2.6
+
+### Added
+- **Full-screen music player on phones.** Tap the bar at the bottom while music plays: the album art fills the screen,
+  with the song, artist and album under it (tap one to go to that album or artist), the file's format and quality, a
+  button to add the song to a playlist, the play queue, and the play controls. Back closes it. It works in the browser
+  on a phone, in the Android app online, and in the app's offline Downloads (there without "add to playlist", since
+  playlists live on the server).
+
+### Fixed
+- **Top Played Songs show for many more artists.** An artist whose album credit had a guest ("A feat. B"), or whose
+  name several bands share, wasn't identified, so ListenBrainz was never asked about them: the first credited name now
+  counts, and artists of one name are told apart by who recorded their songs. Artists left unidentified are tried
+  again once on the next scan. Songs titled with a version note ("Song - 2011 Remaster", "Song (Live)") now match.
+- **Android app: Shuffle played only about half the songs.** The song it started on landed anywhere in the random
+  order, and everything before it never played (a Shuffle All of 2000 songs stopped after about 1000). Shuffle now
+  plays that song first, then all the others in a random order; turning shuffle on mid-album does the same.
+- **Android app: Shuffle All starts sooner.** Finding the downloaded files asked Android about every storage twice per
+  song, with the screen frozen; it now asks once, away from the screen. The offline pages open faster with many
+  downloads for the same reason.
+
+Update the server with the new installer (the full-screen player online and Top Played Songs come with it). Android
+0.2.6 installs over 0.2.5, or update from the app. The Samsung and Fire TV apps don't change.
+
+## 0.22.0 (2026-11-10), Android app 0.2.5
+
+### Added
+- **Theatre mode: a Quality button in the player**, like the web player's: Original (as it is), Auto (adapts to the
+  network) or a size the server converts to, up to the video's own (above 1080p only with a graphics card that converts
+  it). Changing it carries on from the same place; the choice is remembered on that PC, and a size picked for one video
+  only shrinks bigger ones.
+- **Android app: Shuffle All** at the top of Downloads → Music: every downloaded song, shuffled, from a random one.
+
+### Changed
+- **The OpenSubtitles window fits phones.** Smaller text and buttons on phones and short windows; "Already on this
+  video" has a height limit and scrolls by itself, so many tried subtitles no longer push the search results out of
+  the window; when the screen is too short the whole window scrolls.
+
+Update the server with the new installer (the Quality button and the OpenSubtitles window come with it). Android 0.2.5
+installs over 0.2.4, or update from the app. The Samsung and Fire TV apps don't change.
+
 ## Android app 0.2.4 (2026-11-02)
 
 ### Added

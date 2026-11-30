@@ -4,13 +4,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  apiFor, mediaFor, type ItemDetail, type ItemSummary, type MusicGenre, type Playlist, type PlaylistSummary, type QueueTrack,
+  apiFor, mediaFor, type ItemDetail, type ItemSummary, type MusicGenre, type MusicHome, type Playlist, type PlaylistSummary, type QueueTrack,
   type TopTracks, type UserPlaylist, type UserPlaylistSummary,
 } from "../api";
 import { qualityLine } from "../../../web/src/quality";
+import {
+  holidayDayLabel, noTopSongs, recordsLabel, releasedLabel, singleNote, sortSingles, weekLabel, type SingleSort, type SingleTrack,
+} from "../../../web/src/format";
 import { AddToPlaylistMenu, EditPlaylistMenu, HoldMenu, NewPlaylistMenu, PlaylistTrackMenu } from "../PlaylistMenus";
 import { useFocusOnReady, useNav } from "../App";
-import { Square } from "../Cards";
+import { Shelf, Square } from "../Cards";
+import Fireplace from "../Fireplace";
 import { clock } from "../format";
 import Icon from "../Icon";
 import { useMusic } from "../music";
@@ -19,14 +23,16 @@ import { QueuePanel } from "../Queue";
 import { PlayRandomButton } from "../random";
 import { session } from "../platform";
 
-const TABS = { artist: "Artists", album: "Albums", playlist: "Playlists", genre: "Genres" } as const;
+// Home first (owner 2026-11-18), as on the web
+const TABS = { home: "Home", artist: "Artists", album: "Albums", playlist: "Playlists", genre: "Genres" } as const;
 type Tab = keyof typeof TABS;
 
 /** A music library: artists, albums, playlists, or a genre's artists under the list of genres. */
 export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name: string }) {
   const nav = useNav();
   const key = rid === undefined ? `${id}` : `r${rid}.${id}`;
-  const [tab, setTab] = useState<Tab>(() => (session.get(`bams.mtab.${key}`) as Tab) || "artist");
+  const [tab, setTab] = useState<Tab>(() => (session.get(`bams.mtab.${key}`) as Tab) || "home");
+  const [home, setHome] = useState<MusicHome | null>(null);
   const [items, setItems] = useState<ItemSummary[] | null>(null);
   const [lists, setLists] = useState<PlaylistSummary[] | null>(null);
   const [mine, setMine] = useState<UserPlaylistSummary[] | null>(null);
@@ -40,9 +46,11 @@ export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name
     session.set(`bams.mtab.${key}`, tab);
     setItems(null);
     setLists(null);
+    setHome(null);
     setErr(null);
     const api = apiFor(rid);
-    if (tab === "genre") {
+    if (tab === "home") api.get<MusicHome>(`/api/libraries/${id}/music-home`).then(setHome).catch((e) => setErr(e.message));
+    else if (tab === "genre") {
       api.get<MusicGenre[]>(`/api/libraries/${id}/genres`).then(setGenres).catch((e) => setErr(e.message));
       if (genre) {
         session.set(`bams.mgenre.${key}`, genre);
@@ -64,8 +72,8 @@ export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name
     focusId(`m-${items[0].id}`);
   }, [items]);
 
-  useFocusOnReady(items !== null || lists !== null || genres !== null);
-  const count = tab === "playlist" ? (lists && mine ? lists.length + mine.length : undefined)
+  useFocusOnReady(items !== null || lists !== null || genres !== null || home !== null);
+  const count = tab === "home" ? undefined : tab === "playlist" ? (lists && mine ? lists.length + mine.length : undefined)
     : tab === "genre" && !genre ? genres?.length : items?.length;
 
   return (
@@ -81,7 +89,8 @@ export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name
         <PlayRandomButton chip path={`/api/libraries/${id}/random`} rid={rid} />
       </div>
       {err && <p className="error big">{err}</p>}
-      {items === null && lists === null && !err && (tab !== "genre" || !genres || genre) && <div className="spinner" />}
+      {items === null && lists === null && home === null && !err && (tab !== "genre" || !genres || genre) && <div className="spinner" />}
+      {tab === "home" && home && <MusicHomeShelves home={home} id={id} rid={rid} />}
       {tab === "genre" && genres && !genres.length && <p className="muted big">None of this library's songs have a genre in their tags.</p>}
       {tab === "genre" && !!genres?.length && (
         <>
@@ -118,11 +127,11 @@ export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name
             created={(p) => { setMaking(false); nav.push({ name: "my-playlist", id: p.id, rid }); }} />}
         </>
       )}
-      {tab !== "playlist" && (tab !== "genre" || genre) && items && !items.length && <p className="muted big">Nothing here yet.</p>}
+      {tab !== "playlist" && tab !== "home" && (tab !== "genre" || genre) && items && !items.length && <p className="muted big">Nothing here yet.</p>}
       <div className="grid squares">
         {tab !== "playlist" && (tab !== "genre" || genre) && items?.map((it) => (
           <Square key={it.id} fid={`m-${it.id}`} rid={rid} img={it.poster} title={it.title} round={it.kind === "artist"}
-            sub={it.kind === "album" ? [it.parent_title, it.year].filter(Boolean).join(" · ") : `${it.child_count ?? 0} albums`}
+            sub={it.kind === "album" ? [it.parent_title, it.year].filter(Boolean).join(" · ") : recordsLabel(it)}
             onPress={() => nav.push({ name: "detail", id: it.id, rid })} />
         ))}
         {tab === "playlist" && lists?.map((p) => (
@@ -134,9 +143,52 @@ export function MusicLibrary({ id, rid, name }: { id: number; rid?: number; name
   );
 }
 
+/** A music library's Home tab (web: pages/MusicHome.tsx): Recently Added, Released This Week, each holiday of the
+ *  coming weeks with its songs; each with a Shuffle of all its songs. */
+function MusicHomeShelves({ home, id, rid }: { home: MusicHome; id: number; rid?: number }) {
+  const nav = useNav();
+  const music = useMusic();
+  const base = `/api/libraries/${id}/music-home`;
+  const album = (a: ItemSummary, sub?: string | null) => (
+    <Square key={a.id} fid={`m-${a.id}`} rid={rid} img={a.poster} title={a.title}
+      sub={sub ?? [a.parent_title, a.year].filter(Boolean).join(" · ")} onPress={() => nav.push({ name: "detail", id: a.id, rid })} />
+  );
+  if (!home.recent.length) return <p className="muted big">No music found in this library yet.</p>;
+  return (
+    <div className="music-home">
+      <Shelf title="Recently Added" head={<PlayRandomButton chip label="Shuffle" fid="home-recent-shuffle" path={`${base}/recent/random`} rid={rid} />}>
+        {home.recent.map((a) => album(a))}
+      </Shelf>
+      <Shelf title="Released This Week"
+        head={<>
+          <span className="muted big">{weekLabel(home.week.start, home.week.end)}</span>
+          {home.week.albums.length > 0 && <PlayRandomButton chip label="Shuffle" fid="home-week-shuffle" path={`${base}/week/random`} rid={rid} />}
+        </>}
+        empty={!home.week.albums.length && <p className="muted big shelf-empty">No album here first came out this week, in any year.</p>}>
+        {home.week.albums.map((a) => album(a, [a.parent_title, a.released && releasedLabel(a.released)].filter(Boolean).join(" · ")))}
+      </Shelf>
+      {home.holidays.map((h) => (
+        <Shelf key={h.id} title={`Upcoming Holiday: ${h.name}`}
+          head={<>
+            <span className="muted big">{holidayDayLabel(h.date)} · {h.tracks.length} songs</span>
+            <PlayRandomButton chip label="Shuffle" fid={`home-${h.id}-shuffle`} path={`${base}/${h.id}/random`} rid={rid} />
+          </>}>
+          {h.tracks.map((t, i) => (
+            <Square key={`${t.id}-${i}`} fid={`hs-${h.id}-${i}`} rid={rid} img={t.poster} title={t.title} sub={t.artist}
+              onPress={() => music.playTracks(h.tracks, rid, i)} />
+          ))}
+        </Shelf>
+      ))}
+      {!home.holidays.length && <p className="muted big shelf-empty">No holiday songs for the coming weeks.</p>}
+    </div>
+  );
+}
+
 /** A list of tracks; OK plays from that one. */
-function TrackList({ tracks, rid, numbered = false, showAlbum = false, onHold }: {
+function TrackList({ tracks, rid, numbered = false, showAlbum = false, note, onHold }: {
   tracks: QueueTrack[]; rid?: number; numbered?: boolean; showAlbum?: boolean;
+  /** the second line after the performer, instead of the album (Singles: the single and its year) */
+  note?: (t: QueueTrack) => string | null;
   /** holding OK on a track (hold.ts): its menu (add to a playlist; in your own playlist, move or take out) */
   onHold?: (i: number) => void;
 }) {
@@ -158,7 +210,10 @@ function TrackList({ tracks, rid, numbered = false, showAlbum = false, onHold }:
               onClick={() => (on ? music.toggle() : music.playTracks(tracks, rid, i))}>
               <span className="track-num">{on && music.playing ? <Icon name="music" size={26} /> : numbered ? i + 1 : t.track_number ?? ""}</span>
               <span className="track-title">{t.title}
-                {(showAlbum || t.artist !== t.album_artist) && <small>{[t.artist !== t.album_artist ? t.artist : null, showAlbum ? t.album : null].filter(Boolean).join(" · ")}</small>}
+                {(() => {
+                  const sub = [t.artist !== t.album_artist ? t.artist : null, note ? note(t) : showAlbum ? t.album : null].filter(Boolean).join(" · ");
+                  return sub ? <small>{sub}</small> : null;
+                })()}
               </span>
               <span className="track-time">{clock(t.duration)}</span>
             </button>
@@ -171,6 +226,7 @@ function TrackList({ tracks, rid, numbered = false, showAlbum = false, onHold }:
 
 const TOP_SONGS = 10;
 
+
 /** An artist's or an album's page. */
 export function MusicDetail({ item, rid }: { item: ItemDetail; rid?: number }) {
   const nav = useNav();
@@ -180,13 +236,18 @@ export function MusicDetail({ item, rid }: { item: ItemDetail; rid?: number }) {
   const [adding, setAdding] = useState<{ items: number[]; title: string; fid: string } | null>(null);
   const isAlbum = item.kind === "album" || item.kind === "track";
   const [top, setTop] = useState<TopTracks | null>(null);
+  const [singles, setSingles] = useState<SingleTrack[] | null>(null);
+  const [singleSort, setSingleSort] = useState<SingleSort>("year");
   useEffect(() => {
+    setSingles(null);
+    if (item.kind === "artist" && item.single_count) apiFor(rid).get<SingleTrack[]>(`/api/items/${item.id}/singles`)
+      .then(setSingles).catch(() => setSingles([]));
     // an older server has no such list: the page just goes without it
     if (item.kind === "artist") apiFor(rid).get<TopTracks>(`/api/items/${item.id}/top-tracks?limit=${TOP_SONGS}`)
       .then(setTop).catch(() => setTop({ tracks: [], total: -1 }));
     if (isAlbum) apiFor(rid).get<QueueTrack[]>(`/api/items/${item.kind === "track" && item.parent_id ? item.parent_id : item.id}/tracks`)
       .then(setTracks).catch(() => setTracks([]));
-  }, [item.id, item.kind, item.parent_id, rid, isAlbum]);
+  }, [item.id, item.kind, item.parent_id, item.single_count, rid, isAlbum]);
   useFocusOnReady(isAlbum ? tracks !== null : top !== null);
 
   const artist = item.kind === "album" ? item.ancestors.find((a) => a.kind === "artist") : null;
@@ -194,7 +255,7 @@ export function MusicDetail({ item, rid }: { item: ItemDetail; rid?: number }) {
   const credit = x.image_credit;
   const playId = item.kind === "track" && item.parent_id ? item.parent_id : item.id;
   const sub = item.kind === "artist"
-    ? [`${item.children.length} albums`, x.country, x.life_span?.begin ? `since ${x.life_span.begin.slice(0, 4)}` : null]
+    ? [recordsLabel(item), x.country, x.life_span?.begin ? `since ${x.life_span.begin.slice(0, 4)}` : null]
     : [artist?.title, item.year, tracks ? `${tracks.length} tracks` : null,
        tracks ? clock(tracks.reduce((s, t) => s + (t.duration ?? 0), 0)) : null];
 
@@ -234,24 +295,42 @@ export function MusicDetail({ item, rid }: { item: ItemDetail; rid?: number }) {
           <h2 className="list-head">Top Played Songs</h2>
           {top.tracks.length ? <TrackList tracks={top.tracks} rid={rid} numbered showAlbum
             onHold={(i) => setAdding({ items: [top.tracks[i].id], title: top.tracks[i].title, fid: `t-${top.tracks[i].id}-${i}` })} />
-            : <p className="muted big">ListenBrainz has no listening stats for this artist's songs here.</p>}
+            : <p className="muted big">{noTopSongs(top)}</p>}
           <p className="credit">Listening stats from ListenBrainz.</p>
           {top.total > TOP_SONGS && (
             <button className="chip see-more" data-fid="top-more" onClick={() => nav.push({ name: "top-songs", id: item.id, rid })}>See more</button>
           )}
         </>
       )}
-      {item.kind === "artist" && (
+      {item.kind === "artist" && item.children.some((a) => !a.single) && (
         <>
         <h2 className="list-head">Albums</h2>
         <div className="grid squares">
-          {item.children.map((a) => (
+          {item.children.filter((a) => !a.single).map((a) => (
             <Square key={a.id} fid={`alb-${a.id}`} rid={rid} img={a.poster} title={a.title} sub={a.year ? String(a.year) : null}
               onPress={() => nav.push({ name: "detail", id: a.id, rid })} />
           ))}
         </div>
         </>
       )}
+      {item.kind === "artist" && singles && singles.length > 0 && (() => {
+        const list = sortSingles(singles, singleSort);
+        return (
+          <>
+            <div className="list-head singles-head">
+              <h2>Singles</h2>
+              <div className="chips">
+                {(["year", "title"] as const).map((k) => (
+                  <button key={k} className={`chip ${singleSort === k ? "on" : ""}`} data-fid={`ssort-${k}`} aria-pressed={singleSort === k}
+                    onClick={() => setSingleSort(k)}>{k === "year" ? "Year" : "Name"}</button>
+                ))}
+              </div>
+            </div>
+            <TrackList tracks={list} rid={rid} numbered note={(t) => singleNote(t as SingleTrack)}
+              onHold={(i) => setAdding({ items: [list[i].id], title: list[i].title, fid: `t-${list[i].id}-${i}` })} />
+          </>
+        );
+      })()}
       {isAlbum && tracks && <TrackList tracks={tracks} rid={rid}
         onHold={(i) => setAdding({ items: [tracks[i].id], title: tracks[i].title, fid: `t-${tracks[i].id}-${i}` })} />}
       {adding && <AddToPlaylistMenu items={adding.items} title={adding.title} rid={rid}
@@ -440,6 +519,7 @@ export function UserPlaylistScreen({ id, rid }: { id: number; rid?: number }) {
 export function NowPlaying() {
   const m = useMusic();
   const [queue, setQueue] = useState(false);
+  const [fire, setFire] = useState(false);
   const t = m.current;
   if (!t) return null;
   const media = mediaFor(t.rid);
@@ -461,12 +541,17 @@ export function NowPlaying() {
       </button>
       <button className="round" data-fid="np-next" onClick={m.next} disabled={m.index + 1 >= m.queue.length} aria-label="Next"><Icon name="next" /></button>
       <button className="round" data-fid="np-queue" onClick={() => setQueue(true)} aria-label="Up next"><Icon name="list" /></button>
+      <button className="round" data-fid="np-fire" onClick={() => setFire(true)} aria-label="Fireplace"><Icon name="fire" /></button>
       <button className="round" data-fid="np-stop" onClick={m.stop} aria-label="Stop"><Icon name="stop" /></button>
     </div>
     {queue && (
       <QueuePanel at={m.index} onJump={m.jump} onMove={m.move} onRemove={m.remove}
         rows={m.queue.map((x, i) => ({ key: `${x.id}-${i}`, title: x.title, sub: [x.artist, x.album].filter(Boolean).join("  ·  ") }))}
         onClose={() => { setQueue(false); setTimeout(() => focusId("np-queue")); }} />
+    )}
+    {fire && (
+      <Fireplace title={t.title} artist={t.artist} playing={m.playing} onToggle={m.toggle}
+        onClose={() => { setFire(false); setTimeout(() => focusId("np-fire")); }} />
     )}
     </>
   );

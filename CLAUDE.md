@@ -66,8 +66,10 @@ Be security-conscious by default: when in doubt, leave it out and ask the owner.
    - **TMDB:** each user pastes their **own** key in Settings. There is **no shared/project key** (user decision).
      Attribution text must stay, and cached TMDB data/images must be refreshed within 6 months
      (`matcher.REFRESH_AFTER`).
-   - **ListenBrainz** (Top Played Songs): no key, open CC0 listen data. At most **1 request/second**
+   - **ListenBrainz** (Top Played Songs): open CC0 listen data. At most **1 request/second**
      (`MusicBrainz.top_recordings`), send `USER_AGENT`, keep the "Listening stats from ListenBrainz" credit in the UI.
+     Since 0.24.1 each server's admin pastes their **own** free user token (`listenbrainz_token`): ListenBrainz
+     refuses (401) artists it hasn't cached without one. Never a shared/project token.
    - **OpenSubtitles:** each server's admin pastes their **own** API key too (owner's decision, 2026-10-11), although
      OpenSubtitles' terms ask for one key per app and say they may ban apps whose users bring their own. Send the
      `USER_AGENT` ("BAMS v<version>"), stay under 5 requests/second (`opensubtitles._throttle`), never retry a login
@@ -75,7 +77,7 @@ Be security-conscious by default: when in doubt, leave it out and ask the owner.
    - **FFmpeg is never bundled.** It's found on the system (`probe.ffprobe_path`, `stream.ffmpeg_path`).
    - Don't copy Jellyfin code (GPL).
    - The repo ships no copyrighted posters.
-4. **Never handle the user's TMDB or OpenSubtitles key (or OpenSubtitles password) yourself.** Don't read them from
+4. **Never handle the user's TMDB, OpenSubtitles or ListenBrainz key/token (or OpenSubtitles password) yourself.** Don't read them from
    the browser or DB and replay them. The user enters them in Settings (or `bams tmdb-key`). Test against a fake
    (`app.state.opensubtitles_transport`, see `tests/test_opensubtitles.py`).
 5. **No placeholder data in the UI.** Every page shows real server data, with empty states when there's none.
@@ -315,6 +317,9 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   (before it reads the name and password: a failed account sign-in with that message is the *key*; `Client.request`
   says so). `/infos/formats` works with any key, so it can't check one. `Client.check()` uses a small search; searching never counts against
   the download limit, downloads do (also when picked from the TV).
+- **`web/src/format.ts` is shared with the TV app too** (`recordsLabel`, singles sorting): no React, router or storage
+  in it. Singles are decided only by `music.single_sql` (MusicBrainz type, else ≤ `SINGLE_MAX_TRACKS` tracks): don't
+  re-decide it in a client.
 - **`web/src/subtitleLangs.ts` is shared with the TV app** (OpenSubtitles' language list): no React, router or
   storage in it, like `everywhere.ts`.
 - **Sleep mode's count rides in the navigation state** (web `location.state.sleep`, TV route `sleep`): both players
@@ -435,6 +440,39 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   on a release of its own: that would become "latest", which the server's updater reads. `Updater.kt` finds the newest
   `BAMS-Android-<v>.apk` across releases, so the name must stay. After the person allows installs in Android's settings
   the install goes on by itself (`Updater.waiting`): the daily prompt alone would leave them stranded.
+- **Give a test server an absolute `--data-dir`:** FFmpeg runs in the HLS variant's folder (`spawn(cwd=)`), so a relative
+  data dir made every conversion fail ("Failed to open file data/transcode/…") and it looked like a code bug.
+- **ExoPlayer's shuffle order puts the start song anywhere** (`DefaultShuffleOrder`), so the songs "before" it never
+  played (Shuffle All stopped halfway): `Streams.Player.shuffleFromCurrent` sets the order on `setMediaItems` and when
+  shuffle turns on. Keep it for any new way of starting a shuffled queue.
+- **Android: never resolve storage per file in a loop** (`Store.dir` asks Android about every storage each call): over a
+  music library that took seconds on the main thread. Use `Store.targets()` / one `Volumes.all`, off the main thread.
+- **The Android app has 256 MB of Java heap; a big music library's manifests are tens of MB** (thousands of album
+  details): never hold them all parsed or build one string of them (0.2.6 crashed opening Downloads). `Store` keeps
+  only `Summary`s; the pages get manifests one at a time, in pieces (Bridge "manifest"). Test with big manifests.
+- **Testing Back in the Android WebView needs real taps** (`adb shell input tap`): history entries a page adds after a
+  scripted click (CDP, `el.click()`) are skipped by Back, which then leaves the app; real taps behave.
 - **Never `pkill -f` a pattern from a Bash tool call:** the pattern is in the shell's own command line, so it kills that
   shell and whatever it was about to start.
+- **A fixed layer inside the web's now-playing bar is held to the bar** (its `backdrop-filter` makes it the containing
+  block): overlays opened from it (the fireplace) render through `createPortal(…, document.body)`.
+- **Effects that leave full screen in their cleanup must not depend on a callback prop** (`Fireplace.tsx`): the players
+  re-render every second, a new `onClose` re-ran the cleanup, left full screen and closed the fireplace at once. Read
+  callbacks through a ref. The preview pane refuses the Fullscreen API: stub it to test such code.
+- **The web player's full screen is `.player-stage` in `PlayerPage`, never the keyed `Player`:** each episode remounts
+  `Player`, and a full-screen element leaving the page ends full screen (it dropped out at every next episode).
+- **Holiday songs are cached apart from holiday titles** (`holidays.songs`, keyed by album/track count, last change and
+  title/genre lengths). Song-only words go in `SONG_WORDS` (carols), never in a holiday's own words (movies use those).
+  Albums' release day is `items.air_date` ('YYYY-MM-DD', episodes use it for their air date).
+- **Some files store their sound far from the picture** (converters: the sound for 0:00 minutes into the file). FFmpeg
+  reads in file order, so conversions and copy-HLS wrote silent segments. `stream.audio_lags` spots them and
+  `split_audio` reads the sound through its own input (copy-HLS and the live remux: seeked exactly to the picture's
+  landing keyframe, `remux_start`; the live remux also needs `-itsoffset landed - start`); any new FFmpeg command for
+  video must take `split_audio` too. Test such files with
+  `test_audio_lag.make_clip`. A plain `ffmpeg -c copy` remux doesn't repair such a file (FFmpeg only waits ~10 s for the
+  late stream); one with the file as two inputs (`-map 0:v -map 1:a`) does.
+- **A split-out movie or show stays apart** (`files.manual.apart`, `duplicates.split`/`split_show`): any code that
+  merges titles or searches TMDB for one must check `duplicates.is_apart` / `APART_SQL` (`matcher._merge_duplicate`,
+  `match_title`; for shows it looks at the episodes' files), or the admin's split is undone at the next scan. Splitting
+  drops the merged name's `item_keys` rows; keep that, or the files go straight back into the old title.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).
