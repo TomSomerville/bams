@@ -190,6 +190,9 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
 | 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
 | 11-28 | **A wrongly merged movie file is split out by hand and stays apart** (`files.manual.apart`: its title is never folded into another and isn't searched on TMDB by itself; Fix match picks its title). Duplicates are only listed, never merged or removed automatically | Owner: a second film named like "Film – Something Else (2026)" vanished into "Film (2008)" (matching folds titles with one TMDB id). Searching again would find the other film's id again, so the split title waits for Fix match |
+| 11-05 | **iPad app** (iPadOS 15+, made for the owner's iPad Air 2 on 15.8.8) = the Android app's shape: the server's web UI in a WKWebView, the app's own pages when no server answers, music in Apple's player (lock screen). **No downloads** on the iPad. Installed with **TrollStore**, built by **GitHub Actions** (no Mac), updates itself from the GitHub releases through TrollStore | Owner: "same features as the Android app", no Mac, no Apple developer account; then "We will just not support downloads on ipad" (Apple's player can't play most originals: MKV, DTS, TrueHD). TrollStore installs are permanent (no 7-day re-signing) on iPadOS 15.8.x |
+| 11-30 | **Songs Apple's player can't play are converted as whole files** for it (`/api/files/{id}/audio?whole=1`, kept in `cache/audio`, 1 GB, oldest out first) and served with Range | Apple's player refuses a stream with no length (CoreMedia -12939 on the live conversion), so the lock screen and next song can't work with it. Converting a song takes seconds |
+| 11-30 | The page knows what the iPad app can do by **`bamsApp.features`** ("music", "fullscreen"), not by version numbers | Android's gates read a version from the user agent; naming features keeps the two apps' versions independent |
 | 10-19 | **No personal or machine-specific content in git** ([SECURITY-PRACTICES.md](SECURITY-PRACTICES.md)): the owner's machine details live in git-ignored `CLAUDE.local.md`; skills and `launch.json` are local only; `tools/privacy_check.py` runs as the pre-commit hook; commits use the GitHub no-reply email; history rewritten once to remove what had been committed | Owner's request, so the repo can be public |
 
 ## 4. Built so far
@@ -395,6 +398,15 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   subtitles, picture-in-picture), music in a Media3 session (screen off, lock screen); where you stopped is sent to
   the server when it's reached. Build: `android/README.md`.
 
+### iPad app (`ios/`, 0.3.1, not on a release yet)
+- iPadOS 15+ (tested: the owner's iPad Air 2 on 15.8.8, installed with TrollStore). Online: the server's web UI in a
+  WKWebView (`window.bamsApp`), video full screen through the app, Settings → This iPad (version, servers and
+  addresses). No server in reach: the app's own Servers page with "Go online" (`web/src/phone/`, `IpadApp`). No downloads.
+- Music plays in Apple's player (screen locked, lock screen, Control Center, headphone buttons); songs it can't play
+  come converted as whole files (`audio?whole=1`). Updates from the GitHub releases (`BAMS-iOS-<v>.ipa`), checked
+  against GitHub's SHA-256 and installed by TrollStore. Built by GitHub Actions (`.github/workflows/ios-app.yml`).
+  Build, install, debugging: `ios/README.md`; plan and test results: `docs/IOS-PLAN.md`.
+
 ### More servers (0.7.0, web + TV)
 - Clients keep their own server lists: web `servers.tsx` (`bams.servers` in localStorage; `/r/<rid>/…` pages are the
   same page components scoped to that server), TV `api.ts` extras. Server name setting (Settings → This server).
@@ -402,7 +414,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 
 ### Docs
 README.md, CLAUDE.md, docs/PLAN.md, docs/STATUS.md, docs/CODEBASE.md, docs/FORMATS.md, docs/READ-ONLY.md,
-docs/INSTALL.md, deploy/README.md, server/README.md.
+docs/INSTALL.md, deploy/README.md, server/README.md, docs/IOS-PLAN.md, ios/README.md.
 
 ## 5. Not built yet / next
 
@@ -437,6 +449,10 @@ Roughly in priority order:
    a downloaded show aren't fetched by themselves; a downloaded playlist is a snapshot (Download again to update);
    Android 15+ allows background downloads 6 h a day (the rest goes on when the app is opened); no Play Store build;
    the offline video player uses Android's controls, not the web player's look.
+12. **iPad app leftovers:** no downloads (options in `docs/IOS-PLAN.md` §9); tried only on the owner's iPad Air 2;
+   the fireplace doesn't keep the iPad's screen awake (the app has no `keepAwake`); main's newer phone-page changes
+   (full-screen music player, play queue) are Android-only pages the iPad never shows; no first release with the IPA
+   yet (run the iPad app workflow with the release tag).
 11. **Holiday / account switching leftovers:** holidays are a fixed list (no admin-added ones); episodes match by
    words only (TMDB keywords are fetched for movies); setting a title's holidays by hand is web-only; the TV apps
    (Samsung, Fire TV) have no account switching; the Unidentified filter is
@@ -476,6 +492,29 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-11-30: iPad app (iPad 0.3.1; the server part ships with the next release)
+- **What / why:** owner (11-05): an app for their iPad Air 2 (iPadOS 15.8.8) with the Android app's features, no Mac and
+  no Apple developer account; downloads dropped by the owner. Built in steps, each signed off on the iPad
+  (`docs/IOS-PLAN.md` §8 has every step's results): 0 tool chain (TrollStore via TrollRestore from Linux, CI build);
+  1 the web UI, servers, full-screen video (0.1.0); 2 music in Apple's player (0.2.0/0.2.1); 3 updates through
+  TrollStore and release builds (0.3.0 → 0.3.1). Server: `/api/files/{id}/audio?whole=1` converts a whole song into
+  `cache/audio` and serves it with Range (Apple's player refuses the live conversion). Web: `android.ts` knows the iPad
+  app (`appPlatform`, `appDevice`, `appDownloads`, `iosHas`), "This iPad" in Settings, no Download buttons there; the
+  player no longer says "no FFmpeg" over a playing HLS video (WebKit reports `videoWidth` 0 at `loadedmetadata`);
+  build targets include Safari/iOS 15. The Windows installer workflow skips pre-releases and shares the
+  `release-assets` concurrency group with the iPad workflow (both rewrite SHA256SUMS.txt).
+- **Files:** `ios/` (Swift app, `project.yml`, README); `.github/workflows/{ios-app,windows-installer}.yml`;
+  `server/bams/{stream,app}.py` (`AudioCache`, `audio_file_cmd`); `web/src/{android.ts, phone/App.tsx, phone/pages.tsx,
+  pages/Player.tsx, pages/Settings.tsx, components/Download.tsx, components/PhoneSettings.tsx, components/Sidebar.tsx}`,
+  `web/vite*.config.ts`; `docs/IOS-PLAN.md`.
+- **Verified:** server tests (`test_music.py` whole-file test: length, moov first, Range 206, a CUE stretch, cached);
+  web/app/TV builds. On the iPad against the sandbox server: sign-in kept across addresses and restarts, Can't reach →
+  Go online, full-screen video, IMDb links in Safari, lock-screen controls and next song with the screen locked,
+  converted AIFF songs with seeking, video pausing music; the update from 0.3.0 to 0.3.1 from a temporary GitHub
+  pre-release (deleted afterwards), still signed in. Merged with main at 0.27.3: 473 server tests pass (the known
+  Linux-only `test_encoder_choice_api` fails).
+- **Left open:** see "iPad app leftovers" in §5.
 
 ### 2026-11-28: Episodes show their file; Split out a show name from a merged show (release 0.27.3)
 - **What / why:** owner asked for file locations on show pages too, and reported two shows (a series and its sequel

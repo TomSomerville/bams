@@ -104,7 +104,7 @@ bams/
 │       ├── format.ts          sxe(), fmtRuntime(), fmtSize(), seasonsLabel(), subLabel(), PLAY_LABEL, recordsLabel(),
 │       │                      sortSingles()/singleNote() (the TV app imports these: no React/router/storage)
 │       ├── quality.ts         The quality line under a playing song ("FLAC · 24-bit / 96 kHz", "MP3 · 320 kbps", "ALAC … → AAC 256 kbps"): fileQuality(), qualityLine(playback, converted); SHARED with the TV app and the phone pages (no React)
-│       ├── android.ts         The Android app's bridge (`window.bamsAndroid`, WebMessageListener): inApp, appAtLeast, appPlaysMusic / appVideoFullscreen (version gates), app(type, args), appApi (info, download, status, remove, location, Wi-Fi only, open Downloads/Servers), DOWNLOADS_CHANGED, unplayableAudio(); SHARED with the phone pages (no React)
+│       ├── android.ts         The Android app's bridge (`window.bamsAndroid`, WebMessageListener) and the iPad app's (`window.bamsApp`, same messages; `iosHas(feature)`): inApp, appPlatform, appDevice ("phone"/"iPad"), appDownloads (Android only), appAtLeast, appPlaysMusic / appVideoFullscreen (Android: version gates; iPad: features), app(type, args), appApi (info, download, status, remove, location, Wi-Fi only, open Downloads/Servers), DOWNLOADS_CHANGED, unplayableAudio(); SHARED with the phone pages (no React)
 │       ├── phone/             The Android app's own pages (offline, bundled in the APK; HashRouter): lib.ts (catalog + manifests → one library per server, pictures as /dl/<sid>/images/…), App.tsx (shell, online/offline banner, music bar from the app's player; loadLibrary: manifests one by one in pieces, only changed ones), pages.tsx (Downloads, Movies, TV Shows, Music (+ Shuffle All: every downloaded song), title/album/artist/playlist pages, Servers, start screen)
 │       ├── styles.css         Whole theme: palette tokens (from the logo), layout, every component
 │       ├── components/
@@ -211,6 +211,16 @@ bams/
 │       ├── Streams.kt         streamed tracks by queue key; Streams.Player (ForwardingPlayer): converted tracks seek by starting over (`?t=`), report time/length, not "live"; fallback to the conversion; SEEK session command; shuffle plays the current song first (shuffleFromCurrent)
 │       ├── Progress.kt        where you stopped offline, sent to the server when reached
 │       └── Volumes.kt · Caps.kt · Http.kt · App.kt   storage volumes (phone / SD card), decoders, HTTP with cookie/bearer, singletons + events
+├── ios/                      ── iPad app (iPadOS 15+, TrollStore): the server's web UI, no downloads (ios/README.md, docs/IOS-PLAN.md) ──
+│   ├── project.yml            XcodeGen project (made in CI, no .xcodeproj in git): bundle `media.bams.ios`, `MARKETING_VERSION` = the app's version, iPad only; BAMS/app = web/dist-app (copied in CI, git-ignored)
+│   └── BAMS/
+│       ├── AppDelegate.swift  `App`: servers, version, `features` (["fullscreen","music"]), user agent, `log` (NSLog "BAMS …")
+│       ├── WebController.swift the WKWebView: finds a server at start, the app's pages at `bams-app://app/app/#/…` (start, servers, offline), a new web view per switch, cookies shared between addresses, full-screen video, links to other sites in Safari, crash reload, update offer (daily, not test builds) and hand-over to TrollStore (closes itself after)
+│       ├── Bridge.swift       `window.bamsApp` shim at document start; messages checked by origin (the app's servers + its own pages); `AppPages` scheme handler for the bundled pages
+│       ├── Music.swift        AVQueuePlayer: the app's own queue, next song preloaded, CUE stretches, whole-file conversion fallback (`audio?whole=1`), Now Playing + remote commands, interruptions, headphones out
+│       ├── Updater.swift      newest BAMS-iOS-<v>.ipa across the GitHub releases (test builds: pre-releases too), SHA-256 checked
+│       └── Servers.swift · Http.swift   servers by `/api/hello` id with every address; HTTP session
+├── .github/workflows/ios-app.yml  builds the IPA on a macOS runner: test build (artifact, `test-build` marker, get-task-allow) on pushes to claude/ios-*, release build onto a release (+ SHA256SUMS) with a tag
 ├── web/public/help/tmdb.html   TMDB key guide with screenshots (img/), served at /help/tmdb.html; linked from TmdbSettings
 ├── deploy/                    Installers (see deploy/README.md; user guide docs/INSTALL.md)
 │   ├── build.py               `build.py windows|deb|all [--skip-web] [--version X]` → dist/BAMS-Setup-<v>.exe, dist/bams_<v>_all.deb
@@ -226,7 +236,7 @@ bams/
 ├── tools/brand_art/rework.py  Redraws the logo set via local ComfyUI (render candidates → finalize picks)
 ├── tools/hwcheck/             Hardware check for choosing a server machine: bams-hwcheck.ps1 (Windows) / .sh (Linux) time video
 │                              conversion (GPU/CPU via FFmpeg), media drive reads, network and memory, score them alike; read-only
-└── data/                      (gitignored) dev data dir: bams.db, images/, logs/, backups/, cache/ (subtitles, keyframes),
+└── data/                      (gitignored) dev data dir: bams.db, images/, logs/, backups/, cache/ (subtitles, keyframes, audio),
                                transcode/ (HLS segments, wiped at start)
 ```
 
@@ -733,6 +743,7 @@ at once. The how-to-get-a-key guide is a static page, `web/public/help/tmdb.html
 | `POST /api/files/{id}/split` (admin) → `{item_id}` | take a movie's differently named file out as its own title (kept apart, `unmatched` until Fix match); 409 with the reason (own file, copies, only file, not a movie). `GET /api/items/{id}` of a movie with several files has `name`, `split_ok` and `split_name` (the title it would get) on each file | Detail (FileHead) |
 | `POST /api/items/{id}/remove-missing` (admin) → `{removed, kept, title_removed}` | forget a movie's/show's files gone from disk and the movie/episodes left without one; 409 while the library folder can't be reached; `GET /api/items/{id}` of a movie/show has `missing_files` | Detail (MissingFiles) |
 | `GET /api/files/{id}/audio?t=` | music converted to AAC (fMP4, `audio/mp4`) or FLAC (`audio/flac`, per `music_output`) from `t` | music.tsx |
+| `GET /api/files/{id}/audio?whole=1[&t=&end=]` | the whole song (or a CUE stretch) converted into `cache/audio` (`stream.AudioCache`, 1 GB, oldest out) and served with Range/length; 503 without FFmpeg | iPad app `Music.swift` (Apple's player refuses a stream with no length) |
 | `GET /api/images/{path}` | cached artwork (path-traversal checked) | everywhere |
 | `GET /theatre` → 308 `/theatre/`, `/theatre/…` | the TV page (`tv/dist`; installed `bams/theatre`), no fallback, page not cached (`TheatreFiles`) | — |
 | everything else | `web/dist` with SPA fallback (`SpaFiles`) | — |
@@ -868,6 +879,8 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | Playlist formats / entry matching | `playlists.parse_*`, `playlists.resolve` (`find`) |
 | Your own playlists (rules, what can go in) | `user_playlists.py` (`track_ids`, `add`, `set_tracks`), routes `/api/user-playlists*` in `app.py`; web `components/Playlists.tsx` + `UserPlaylistPage`; TV `PlaylistMenus.tsx` + `UserPlaylistScreen` |
 | The quality line under a playing song | `web/src/quality.ts` (shared: web NowPlaying, TV NowPlaying, phone App.tsx); fields from `stream.plan_audio` (`sample_rate`, `bit_depth`, `bitrate`, `channels`, `convert_to`) |
+| iPad app: build, install, update | `ios/README.md`, `.github/workflows/ios-app.yml`, `ios/project.yml` (`MARKETING_VERSION`); updates `Updater.swift` |
+| iPad app: what the page may ask of it | `ios/BAMS/AppDelegate.swift` `features` + `web/src/android.ts` `iosHas`; messages `Bridge.swift` |
 | Android app: what's downloaded / how | server `_manifest`, `item_download`, `download_file` in `app.py`; app `Store.kt`, `DownloadService.kt`, `Bridge.kt`; web `components/Download.tsx`, `android.ts` |
 | Android app: streamed music (lock screen) | web `music.tsx` `AppMusicProvider` (gate `android.appPlaysMusic`); app `Music.stream`, `Streams.kt`, bridge `musicStream` |
 | Android app: offline pages, offline playback | `web/src/phone/` (rebuild `npm run build:app`, then the APK); `PlayerActivity.kt`, `MusicService.kt`, `Music.kt` |

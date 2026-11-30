@@ -475,4 +475,19 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   merges titles or searches TMDB for one must check `duplicates.is_apart` / `APART_SQL` (`matcher._merge_duplicate`,
   `match_title`; for shows it looks at the episodes' files), or the admin's split is undone at the next scan. Splitting
   drops the merged name's `item_keys` rows; keep that, or the files go straight back into the old title.
+- **The iPad app (`ios/`) is built by GitHub Actions only** (no Mac; `.github/workflows/ios-app.yml`, macOS runner).
+  Pushes to `claude/ios-*` make a test build; a release build needs the workflow run with the release tag (the IPA goes on
+  the current server release, never one of its own, as for Android APKs). macOS runners sometimes give up after 15 min
+  ("not acquired… capacity"): rerun. Bump `MARKETING_VERSION` (`ios/project.yml`) for every IPA handed to the owner.
+- **TrollStore replaces the iPad app on disk but leaves the old process running:** after installing an update, swipe the
+  app away before testing (0.2.0 "had no lock-screen controls" until then). The in-app update closes the app itself.
+- **The page knows the iPad app by `bamsApp.features`, not a version** (`android.ts` `iosHas`; `App.features` in
+  `AppDelegate.swift`): add a feature name when the app learns something new the page needs. Downloads are Android only
+  (`appDownloads`, not `inApp`).
+- **Apple's player (AVPlayer) refuses a stream with no length** (CoreMedia -12939 on the live `/audio` conversion): the
+  iPad app plays converted songs from `/audio?whole=1` (a whole file in `cache/audio`, Range). Don't point it at the live
+  conversion.
+- **The web builds target Safari/iOS 15** (`vite*.config.ts` `TARGET`): the iPad Air 2 can't go past iPadOS 15.8. Its
+  WebKit has no unprefixed `requestFullscreen` on elements and reports `videoWidth` 0 at `loadedmetadata` with hls.js
+  (`Player.tsx` checks the picture again later for HLS).
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).
