@@ -119,9 +119,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 var list: [[String: Any]] = []
                 for s in servers.shown() {
                     let online = await servers.reach(s.id, fresh: check)
-                    list.append(["id": s.id, "name": s.name, "addresses": s.addresses, "online": online ?? NSNull()])
+                    list.append(["id": s.id, "name": s.name, "addresses": s.addresses, "online": online.map { $0 as Any } ?? NSNull()])
                 }
-                return ["servers": list, "last": servers.last ?? NSNull()]
+                return ["servers": list, "last": servers.last.map { $0 as Any } ?? NSNull()]
             }
         case "addServer":
             let address = m["address"] as? String ?? ""
