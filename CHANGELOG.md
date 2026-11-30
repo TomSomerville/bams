@@ -3,6 +3,23 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.28.0 (2026-11-30)
+
+### Added
+- **BAMS for iPad** (iPadOS 15 or later, tried on an iPad Air 2): your server's web pages in an app, with the server
+  list (several servers, each with its home and away addresses), full-screen video, and music in Apple's player, so it
+  plays on with the screen locked and shows on the lock screen, in Control Center and on headphone buttons. No
+  downloads on the iPad. It's installed with TrollStore (no Apple ID, no 7-day expiry) and updates itself from the
+  GitHub releases: `BAMS-iOS-0.3.1.ipa` on this release. How to install it: `ios/README.md`.
+- **Songs converted as whole files for the iPad app.** Songs Apple's player can't play (AIFF, Ogg, WMA…) are converted
+  once into the server's cache (up to 1 GB, oldest out first), so they can be seeked and play on with the screen locked.
+
+### Fixed
+- **No false "can't play the video (no FFmpeg)" on iPads.** Safari/WebKit on iPadOS 15 reported a converted video as
+  having no picture for a moment, and the player showed that message over a playing video.
+
+Update the server; install the iPad app if you want it. The TV and Android apps aren't affected.
+
 ## 0.27.3 (2026-11-28)
 
 ### Added
