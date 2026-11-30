@@ -162,8 +162,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 self?.controller?.loadServer(s, base)
                 return nil
             }
-        case "updateCheck": done(nil)  // the in-app update comes in step 3
-        case "updateInstall": fail("Updates from inside the app come in a later version.")
+        case "updateCheck": later { try await Updater.check()?.json }
+        case "updateInstall":
+            later { [weak self] in
+                guard let r = try await Updater.check() else { throw HttpError(status: 0, message: "This is the newest version.") }
+                try await self?.controller?.installUpdate(r)
+                return nil
+            }
         default: fail("The app doesn't know \"\(type)\".")
         }
     }

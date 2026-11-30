@@ -10,7 +10,7 @@ import WebKit
  Each switch between a server and the app's pages gets a new web view: Android clears the history there, and a
  WKWebView can't, so swiping back would land on a stale page otherwise.
  */
-final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIDocumentInteractionControllerDelegate {
     private(set) var web: WKWebView!
     private let bridge = Bridge()
     private let pages = AppPages()
@@ -24,6 +24,9 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate 
     private var currentBase: String?
     /** name of the server that stopped answering, for the page's note */
     private(set) var lost: String?
+    /** the update handed to TrollStore: close when TrollStore comes to the front (Updater) */
+    private var handOff: UIDocumentInteractionController?
+    private var closeOnBackground = false
     /** the web player asked for full screen (videoFullscreen): no status bar */
     private var videoFull = false
 
@@ -47,6 +50,59 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate 
         }
         network.start(queue: .main)
         start()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        offerUpdate()
+    }
+
+    // MARK: - updates (Updater)
+
+    /** At most once a day: if there's a newer version, ask. A failed check says nothing. Test builds never ask. */
+    private func offerUpdate() {
+        let d = UserDefaults.standard
+        guard !Updater.testBuild, Date().timeIntervalSince1970 - d.double(forKey: "updateChecked") > 24 * 3600 else { return }
+        d.set(Date().timeIntervalSince1970, forKey: "updateChecked")
+        Task { @MainActor in
+            guard let r = try? await Updater.check() else { return }
+            let a = UIAlertController(title: "BAMS for iPad \(r.version)",
+                                      message: "A new version of the app is ready. Music stops and BAMS closes while it installs.",
+                                      preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "Later", style: .cancel))
+            a.addAction(UIAlertAction(title: "Update", style: .default) { [weak self] _ in
+                Task { @MainActor in
+                    do { try await self?.installUpdate(r) } catch { self?.say(error.localizedDescription) }
+                }
+            })
+            self.present(a, animated: true)
+        }
+    }
+
+    /** Download [r], check it, and hand it to TrollStore (Open in…). */
+    func installUpdate(_ r: Updater.Release) async throws {
+        let file = try await Updater.download(r)
+        let doc = UIDocumentInteractionController(url: file)
+        doc.uti = "com.apple.itunes.ipa"
+        doc.delegate = self
+        handOff = doc
+        let rect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        if !doc.presentOpenInMenu(from: rect, in: view, animated: true) {
+            handOff = nil
+            throw HttpError(status: 0, message: "No app here installs it: is TrollStore installed?")
+        }
+    }
+
+    func documentInteractionController(_ controller: UIDocumentInteractionController, willBeginSendingToApplication application: String?) {
+        App.log("update handed to \(application ?? "?")")
+        Music.shared.pause()
+        closeOnBackground = true  // TrollStore replaces the app but leaves it running: close, to be opened again
+    }
+
+    private func say(_ text: String) {
+        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        present(a, animated: true)
     }
 
     // MARK: - what's showing
@@ -175,6 +231,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate 
 
     // Home or another app: the web player's video pauses (music in the page may play on)
     @objc private func background() {
+        if closeOnBackground { exit(0) }
         web?.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause()})", completionHandler: nil)
     }
 

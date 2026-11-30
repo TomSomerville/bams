@@ -16,6 +16,11 @@ on:
 permissions:
   contents: write  # upload release assets
 
+# the iPad app's workflow (ios-app.yml) rewrites SHA256SUMS.txt too: one at a time, or a line gets lost
+concurrency:
+  group: release-assets
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
