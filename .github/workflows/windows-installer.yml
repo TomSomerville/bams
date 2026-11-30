@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   build:
+    # a pre-release (e.g. a temporary one to try the iPad app's update) gets no installer
+    if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}

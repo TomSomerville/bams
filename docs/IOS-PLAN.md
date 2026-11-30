@@ -311,6 +311,11 @@ Each step ends with something to try on the iPad and the owner's sign-off. Docs 
    - Then the in-app update: download, SHA-256, hand the file to TrollStore. To try it, build an older version number:
      it finds the real release and installs over itself, keeping the sign-in.
    - `ios/README.md` and the docs.
+   **Done (2026-11-30, test app 0.3.0 → 0.3.1, signed off by the owner on the iPad):** the release workflow put
+   `BAMS-iOS-0.3.1.ipa` and its SHA256SUMS line on a temporary pre-release (deleted afterwards); test 0.3.0's "Check
+   for updates" found it, downloaded and checked it, handed it to TrollStore, closed itself; reopened it said 0.3.1 and
+   was still signed in. Publishing that pre-release also started the Windows installer workflow (cancelled by hand):
+   it now skips pre-releases.
 
 To test on the iPad:
 
