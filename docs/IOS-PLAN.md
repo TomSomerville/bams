@@ -292,6 +292,10 @@ Each step ends with something to try on the iPad and the owner's sign-off. Docs 
      user agent.
    - The §7 web changes, with music still in the page.
    - → BAMS works in the app like in Brave, with full-screen video and the server list.
+   **Done (2026-11-30, app 0.1.0, signed off by the owner on the iPad against the sandbox):** adding a server,
+   reopening (Looking for your server…, still signed in), video full screen with no false "no FFmpeg", This iPad in
+   Settings, IMDb links in the browser, Can't reach with the server off and Go online when it's back. GitHub's macOS
+   runners can queue for 15+ minutes and cancel ("not acquired… capacity"): rerun.
 2. **Music in Apple's player.**
    - Lock screen and remote commands, the app's own queue, CUE tracks, fallback to the conversion, seeking converted
      tracks, pausing for page video, state events.

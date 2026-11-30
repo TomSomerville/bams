@@ -30,6 +30,8 @@ targets:
       path: BAMS/Info.plist
       properties:
         CFBundleDisplayName: BAMS
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UIStatusBarStyle: UIStatusBarStyleLightContent
