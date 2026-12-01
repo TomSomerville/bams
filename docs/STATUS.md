@@ -492,7 +492,7 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
-### 2026-12-01: The music notification opens the full player (Android 0.2.14; online part with the next server release)
+### 2026-12-01: The music notification opens the full player (release 0.28.2, Android 0.2.14)
 - **What / why:** owner: tapping the music player in Android's shade/lock screen opened the app's offline Downloads
   page; they wanted BAMS in the full-screen player. The session activity (`MusicService`) always sent
   `open=downloads`, and `MainActivity` replaced whatever page was showing (even the server's) with Downloads.
@@ -507,9 +507,8 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** emulator (Android 16) with real taps on the shade's media notification, against a scratch server
   with this build: online album page → Home → tap: same page, full player open; Back closed it, the next Back went
   to the previous page. Offline album page (downloaded album) → same result. `tsc` web + tv, both web builds.
-- **Left open:** the server's half ships with the next server release (until then only offline pages open the
-  player; online the app stays on the server's page instead of jumping to Downloads). A cold start (Android closed
-  the app's screen while music played on) wasn't reproduced on the emulator.
+- **Left open:** not tried on a real phone before release. A cold start (Android closed the app's screen while music
+  played on) wasn't reproduced on the emulator.
 
 ### 2026-12-01: The next episode starts by itself on iPads (release 0.28.1)
 - **What / why:** owner: in the iPad app the next episode opened after the countdown but stayed paused (on their server,

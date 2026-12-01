@@ -3,6 +3,16 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.28.2 (2026-12-01)
+
+### Changed
+- **The Android music notification opens the full player.** Tapping the music player in the notification shade or on
+  the lock screen used to open the app's Downloads page, even when you were on your server's pages. It now brings BAMS
+  back where you left it, with the full-screen player open; Back closes it. Needs the Android app 0.2.14
+  (`BAMS-Android-0.2.14.apk` on this release).
+
+Update the server and the Android app (0.2.14). The iPad and TV apps aren't affected.
+
 ## 0.28.1 (2026-12-01)
 
 ### Fixed
