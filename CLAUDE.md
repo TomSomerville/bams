@@ -490,4 +490,7 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
 - **The web builds target Safari/iOS 15** (`vite*.config.ts` `TARGET`): the iPad Air 2 can't go past iPadOS 15.8. Its
   WebKit has no unprefixed `requestFullscreen` on elements and reports `videoWidth` 0 at `loadedmetadata` with hls.js
   (`Player.tsx` checks the picture again later for HLS).
+- **HLS must start at `loadedmetadata`, not only `canplay`** (`Player.tsx` `autoStart`): iPadOS 15's WebKit never fires
+  `canplay` when the stream's first picture is a little after 0 (0.125 s on the owner's server); hls.js steps over that
+  gap only once playing, so the next episode sat paused.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

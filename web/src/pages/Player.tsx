@@ -706,6 +706,10 @@ function Player({ id, stage }: { id: string; stage: RefObject<HTMLDivElement | n
               v.currentTime = startAt.current;
               startAt.current = 0;
             }
+            // HLS starts here, not only at "canplay": a stream whose first picture is a little after 0 (0.125 s on
+            // the owner's server) never gets "canplay" in iPadOS 15's WebKit, which waits at 0 with 96 s buffered;
+            // hls.js steps over such a gap only while playing. The next episode sat paused in the iPad app.
+            if (useHls) autoStart(v);
           }}
           onError={() => passthrough ? (continueAt(pos), setPassFailed(true)) : !useHls && toTranscode(mode === "transcode"
             ? "The server couldn't convert this file (its log has the FFmpeg error)."

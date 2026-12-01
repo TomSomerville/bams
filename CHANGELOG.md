@@ -3,6 +3,15 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.28.1 (2026-12-01)
+
+### Fixed
+- **The next episode starts by itself on iPads.** After the countdown, the next episode opened but stayed paused in the
+  iPad app (and could in Safari on iPadOS 15) when the server's converted stream started a fraction of a second after
+  0. It now starts as soon as the stream is ready.
+
+Update the server only: the iPad, TV and Android apps aren't affected.
+
 ## 0.28.0 (2026-11-30)
 
 ### Added

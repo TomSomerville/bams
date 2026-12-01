@@ -492,6 +492,16 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
+### 2026-12-01: The next episode starts by itself on iPads (release 0.28.1)
+- **What / why:** owner: in the iPad app the next episode opened after the countdown but stayed paused (on their server,
+  not the sandbox). Seen over the web inspector: hls.js had 96 s buffered from 0.125 s, the video sat at 0 with
+  `readyState` 1, so iPadOS 15's WebKit never fired `canplay`, the only place `autoStart` ran; hls.js skips such a gap
+  only while playing. `Player.tsx` now also calls `autoStart` at `loadedmetadata` for HLS.
+- **Files:** `web/src/pages/Player.tsx`.
+- **Verified:** on the iPad, `play()` on the stuck video played at once (2.4 s in, `readyState` 4); with the fix the
+  sandbox still plays on into the next episode (its streams start at 0, so the gap wasn't reproduced there). Web `tsc`.
+- **Left open:** confirm on the owner's server once it runs 0.28.1.
+
 ### 2026-11-30: iPad app (release 0.28.0, iPad 0.3.1)
 - **What / why:** owner (11-05): an app for their iPad Air 2 (iPadOS 15.8.8) with the Android app's features, no Mac and
   no Apple developer account; downloads dropped by the owner. Built in steps, each signed off on the iPad
