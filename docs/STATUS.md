@@ -500,7 +500,8 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Files:** `web/src/pages/Player.tsx`.
 - **Verified:** on the iPad, `play()` on the stuck video played at once (2.4 s in, `readyState` 4); with the fix the
   sandbox still plays on into the next episode (its streams start at 0, so the gap wasn't reproduced there). Web `tsc`.
-- **Left open:** confirm on the owner's server once it runs 0.28.1.
+- **Owner:** on their server with 0.28.1, the next episode starts by itself in the iPad app.
+- **Left open:** none.
 
 ### 2026-11-30: iPad app (release 0.28.0, iPad 0.3.1)
 - **What / why:** owner (11-05): an app for their iPad Air 2 (iPadOS 15.8.8) with the Android app's features, no Mac and
