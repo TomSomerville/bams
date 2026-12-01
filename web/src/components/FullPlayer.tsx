@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { app, appOpensPlayer } from "../android";
 import { fmtClock } from "../format";
 import { Poster } from "./Art";
 import Fireplace, { FireplaceButton, useFireplace } from "./Fireplace";
@@ -22,6 +23,33 @@ export function useFullPlayer(): { open: boolean; show: () => void; hide: () => 
     show: () => { if (!open) navigate(location, { state: { ...state, player: true } }); },
     hide: () => { if (open) navigate(-1); },
   };
+}
+
+/** How long a tap on the app's notification waits for this page's song to show (its queue loads after the page). */
+const REQUEST_WAIT = 10_000;
+
+/** In the Android app: a tap on its music notification opens the full player, once this page has the playing song
+ *  (`ready`). The app keeps the request until a page takes it, so a page still loading gets it too. */
+export function useAppPlayerRequest(ready: boolean, show: () => void) {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!appOpensPlayer) return;
+    const take = () => { app<boolean>("takePlayer").then((yes) => { if (yes) setAsked(true); }).catch(() => {}); };
+    take();
+    window.addEventListener("bams:player", take);
+    return () => window.removeEventListener("bams:player", take);
+  }, []);
+  useEffect(() => {
+    if (!asked) return;
+    if (ready) {
+      setAsked(false);
+      show();
+      return;
+    }
+    // the song playing isn't this page's (Downloads music under the server's pages): the request lapses
+    const t = window.setTimeout(() => setAsked(false), REQUEST_WAIT);
+    return () => window.clearTimeout(t);
+  }, [asked, ready]);  // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Phones: the bar opens the full-screen player instead of linking to the album. */

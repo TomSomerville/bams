@@ -131,7 +131,7 @@ bams/
 │       │   │                  its season; long press / right-click → ContinueMenu "Remove from Continue Watching",
 │       │   │                  useLongPress), AlbumCard, ArtistCard, ItemCard, PlayBadge
 │       │   ├── NowPlaying.tsx Bottom bar: track (+ quality line), prev/play/next, seek, volume, queue panel (drag/arrow-key reorder), stop; on phones (≤720 px) tapping it opens FullPlayer
-│       │   ├── FullPlayer.tsx Full-screen player (phones): art, song/artist/album links, quality, add to playlist, queue, seek, controls; open = navigation state `player` (useFullPlayer, Back closes); shared by NowPlaying and the phone pages' bar
+│       │   ├── FullPlayer.tsx Full-screen player (phones): art, song/artist/album links, quality, add to playlist, queue, seek, controls; open = navigation state `player` (useFullPlayer, Back closes); shared by NowPlaying and the phone pages' bar; `useAppPlayerRequest`: the Android app's music notification opens it (bridge `bams:player` → `takePlayer`, 0.2.14+)
 │       │   ├── Playlists.tsx  Your own playlists: AddToPlaylist (button / small icon) → AddToPlaylistDialog (pick one or make one), NewPlaylistDialog, EditPlaylistDialog, PlaylistForm
 │       │   ├── Download.tsx   Android app only: DownloadButton (item / playlist / user_playlist; state from the app, audio warning, remove), useAppInfo
 │       │   ├── PhoneSettings.tsx  Android app only: Settings → This phone (storage volume, Wi-Fi only, space used, Downloads, Servers)
@@ -200,7 +200,7 @@ bams/
 ├── android/                  ── Android phone app (Android 8+): the server's web UI + downloads, offline pages (android/README.md) ──
 │   ├── app/build.gradle.kts   copies web/dist-app into assets/app each build; version `bamsVersion` (gradle.properties); release signing from keystore.properties (git-ignored)
 │   └── app/src/main/java/media/bams/phone/
-│       ├── MainActivity.kt    WebView: the server's page or the app's own (WebViewAssetLoader /app/, /dl/ pictures); finds a server at start, falls back to Downloads when its page fails; full-screen video (the web player's, bridge `videoFullscreen`, 0.2.2: bars hidden, landscape), Back (out of full screen first), insets
+│       ├── MainActivity.kt    WebView: the server's page or the app's own (WebViewAssetLoader /app/, /dl/ pictures); finds a server at start, falls back to Downloads when its page fails; full-screen video (the web player's, bridge `videoFullscreen`, 0.2.2: bars hidden, landscape); `open=player` (the music notification, 0.2.14): keeps the page, holds the request for `takePlayer`, Back (out of full screen first), insets
 │       ├── Updater.kt         the app updates itself: newest BAMS-Android-<v>.apk in the GitHub releases, checked against GitHub's digest, PackageInstaller; asked once a day; Downloads has a button (phone/pages.tsx AppUpdate)
 │       ├── Bridge.kt          window.bamsAndroid (origin rules: the app's servers + its own pages): download/status/remove/info/settings; own pages only: library, servers, playVideo, music
 │       ├── Servers.kt         servers by `/api/hello` id, each with every address (home/away), reach() tries them; cookie sign-in shared between addresses

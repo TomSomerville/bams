@@ -492,6 +492,25 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
+### 2026-12-01: The music notification opens the full player (Android 0.2.14; online part with the next server release)
+- **What / why:** owner: tapping the music player in Android's shade/lock screen opened the app's offline Downloads
+  page; they wanted BAMS in the full-screen player. The session activity (`MusicService`) always sent
+  `open=downloads`, and `MainActivity` replaced whatever page was showing (even the server's) with Downloads.
+- **How:** the notification now sends `open=player`: `MainActivity.askForPlayer` keeps the page as it was, holds the
+  request (30 s) and fires `bams:player`; a page takes it once with bridge `"takePlayer"`, on that event and on load
+  (so a page still loading, or a cold start that finds the server first, gets it too). `FullPlayer.tsx`
+  `useAppPlayerRequest(ready, show)` opens the player once the page has the playing song, or drops the request after
+  10 s (e.g. Downloads music under the server's pages). Used by both `NowPlaying`s; gated `android.appOpensPlayer`
+  (Android app ≥ 0.2.14; iPad only with a future `player` feature).
+- **Files:** `android/…/MusicService.kt`, `MainActivity.kt`, `Bridge.kt`, `android/gradle.properties` (0.2.14);
+  `web/src/android.ts`, `components/FullPlayer.tsx`, `components/NowPlaying.tsx`, `phone/App.tsx`.
+- **Verified:** emulator (Android 16) with real taps on the shade's media notification, against a scratch server
+  with this build: online album page → Home → tap: same page, full player open; Back closed it, the next Back went
+  to the previous page. Offline album page (downloaded album) → same result. `tsc` web + tv, both web builds.
+- **Left open:** the server's half ships with the next server release (until then only offline pages open the
+  player; online the app stays on the server's page instead of jumping to Downloads). A cold start (Android closed
+  the app's screen while music played on) wasn't reproduced on the emulator.
+
 ### 2026-12-01: The next episode starts by itself on iPads (release 0.28.1)
 - **What / why:** owner: in the iPad app the next episode opened after the countdown but stayed paused (on their server,
   not the sandbox). Seen over the web inspector: hls.js had 96 s buffered from 0.125 s, the video sat at 0 with

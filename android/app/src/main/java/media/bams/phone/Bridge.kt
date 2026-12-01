@@ -108,6 +108,8 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 done(null)
             }
             "musicState" -> done(music.state())
+            // the music notification was tapped (0.2.14+): true once, for the page that should open its full player
+            "takePlayer" -> done(activity.takePlayer())
             // the web player (0.2.2+): its video full screen while it plays (android.ts videoFullscreen)
             "videoFullscreen" -> { activity.videoFullscreen(m.optBoolean("on")); done(null) }
             // the fireplace (0.2.11+): the screen stays on while it shows (components/Fireplace.tsx)

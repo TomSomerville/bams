@@ -5,7 +5,7 @@ import { useMusic } from "../music";
 import { ridOf, scopeLink, ScopeFor } from "../servers";
 import { Poster } from "./Art";
 import Fireplace, { FireplaceButton, useFireplace } from "./Fireplace";
-import FullPlayer, { useFullPlayer, useNarrow } from "./FullPlayer";
+import FullPlayer, { useAppPlayerRequest, useFullPlayer, useNarrow } from "./FullPlayer";
 import Icon from "./Icon";
 import { AddToPlaylist } from "./Playlists";
 import { useReorder } from "./useReorder";
@@ -57,6 +57,7 @@ export default function NowPlaying() {
   const fire = useFireplace();
   const narrow = useNarrow();
   const t = m.current;
+  useAppPlayerRequest(!!t, full.show);
   if (!t) return null;
   const pct = m.duration ? Math.min(100, (m.time / m.duration) * 100) : 0;
   const rid = ridOf(t.playback.url);

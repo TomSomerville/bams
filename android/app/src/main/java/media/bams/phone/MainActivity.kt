@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -192,11 +193,33 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         updater.installerAnswer(intent)
-        if (intent.getStringExtra(OPEN) == "downloads") showApp("downloads")
+        when (intent.getStringExtra(OPEN)) {
+            "downloads" -> showApp("downloads")
+            "player" -> askForPlayer()  // the page stays as it was
+        }
+    }
+
+    /** When the music notification was tapped (0 = not asked), until a page takes it. */
+    private var playerAsked = 0L
+
+    /** The music notification was tapped: the page showing (or the next one, when it's still loading) opens its
+     *  full-screen player. The page asks with "takePlayer", on load and on this event. */
+    private fun askForPlayer() {
+        playerAsked = SystemClock.elapsedRealtime()
+        bridge.event("player")
+    }
+
+    /** Whether the page should open its full player (once; an old request is dropped, e.g. an older server's page
+     *  never asks). */
+    fun takePlayer(): Boolean {
+        val asked = playerAsked != 0L && SystemClock.elapsedRealtime() - playerAsked < PLAYER_ASK_MS
+        playerAsked = 0L
+        return asked
     }
 
     private fun start(intent: Intent) {
         if (intent.getStringExtra(OPEN) == "downloads") return showApp("downloads")
+        if (intent.getStringExtra(OPEN) == "player") askForPlayer()  // then as usual: the server if it answers
         if (app.servers.shown().isEmpty()) return showApp("servers")
         showApp("start")  // "Looking for <server>…" while the app tries its addresses
         app.io.execute {
@@ -353,5 +376,7 @@ class MainActivity : Activity() {
     companion object {
         const val APP_ORIGIN = "https://appassets.androidplatform.net"
         const val OPEN = "open"
+        /** How long a tap on the music notification waits for a page to open the player (finding the server). */
+        private const val PLAYER_ASK_MS = 30_000L
     }
 }

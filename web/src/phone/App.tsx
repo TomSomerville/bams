@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Link, NavLink, Route, Routes } from "react-router-dom";
 import { app, appDownloads, DOWNLOADS_CHANGED } from "../android";
 import { Poster } from "../components/Art";
-import FullPlayer, { useFullPlayer, useNarrow } from "../components/FullPlayer";
+import FullPlayer, { useAppPlayerRequest, useFullPlayer, useNarrow } from "../components/FullPlayer";
 import Icon from "../components/Icon";
 import { fmtClock } from "../format";
 import { qualityLine } from "../quality";
@@ -112,10 +112,10 @@ function NowPlaying() {
   const { lib } = useLib();
   const full = useFullPlayer();
   const narrow = useNarrow();
-  if (!m.ready || !m.queue?.length || m.index === undefined || !lib) return null;
-  const [sid, id] = (m.queue[m.index] ?? "").split("|");
-  const t = lib.tracks.get(ik(sid, Number(id)));
-  if (!t) return null;
+  const [sid, id] = (m.queue?.[m.index ?? -1] ?? "").split("|");
+  const t = m.ready && lib ? lib.tracks.get(ik(sid, Number(id))) : undefined;
+  useAppPlayerRequest(!!t, full.show);
+  if (!t || !m.queue || m.index === undefined) return null;
   const dur = m.duration ?? t.duration ?? 0;
   const pos = m.position ?? 0;
   const pct = dur ? Math.min(100, (pos / dur) * 100) : 0;

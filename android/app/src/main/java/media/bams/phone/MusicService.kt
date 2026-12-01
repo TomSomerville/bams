@@ -36,8 +36,9 @@ class MusicService : MediaSessionService() {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             player.addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger())
         }
+        // a tap on the notification: the app as it was, with the full-screen player (MainActivity.askForPlayer)
         val open = PendingIntent.getActivity(this, 1,
-            Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, "downloads").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, "player").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // converted streams seek by starting over (Streams.Player), for the lock screen and headphones too
         session = MediaSession.Builder(this, Streams.Player(player))

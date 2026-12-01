@@ -83,6 +83,11 @@ export const appPlaysMusic = ios ? iosHas("music") : inApp && appAtLeast("0.2.1"
  *  then the player): app 0.2.2 or later. An older app keeps the button. */
 export const appVideoFullscreen = ios ? iosHas("fullscreen") : inApp && appAtLeast("0.2.2");
 
+/** A tap on the app's music notification brings the app back with the full-screen player (`bams:player`, then
+ *  "takePlayer"): Android app 0.2.14 or later (an older one opened its Downloads page instead). The iPad app doesn't
+ *  ask (no feature "player" yet). */
+export const appOpensPlayer = ios ? iosHas("player") : inApp && appAtLeast("0.2.14");
+
 let next = 1;
 const waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
 
