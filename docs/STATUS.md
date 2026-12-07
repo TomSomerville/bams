@@ -509,8 +509,8 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
   `pages/Detail.tsx`, `api.ts`, `styles.css`; `server/tests/test_episode_order.py`.
 - **Verified:** 476 server tests pass (the known Linux `test_encoder_choice_api` deselected); `tsc` web + tv, web
   build. A scratch server with mock files and the tests' fake TMDB: the dialog listed both orders, picking the DVD
-  order retitled the season's episodes on the page at once. Not tried against real TMDB (no key used): whether a
-  given show has a DVD order there is TMDB's data.
+  order retitled the season's episodes on the page at once. Confirmed by the owner on their server with 0.29.0: the
+  show's DVD order from TMDB put the right details on all 14 episodes.
 - **Left open:** the TV app has no picker (admins pick on the web; the TV shows the result).
 
 ### 2026-12-01: The music notification opens the full player (release 0.28.2, Android 0.2.14)
