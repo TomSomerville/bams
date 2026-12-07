@@ -3,6 +3,16 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.29.1 (2026-12-06)
+
+### Fixed
+- **The US and UK versions of a show are two shows.** Folders like "<Show> (US)" and "<Show> (UK)" were both read as
+  "<Show>" and shown as one show, with the two versions' episodes mixed together. A country tag after a show's name
+  (US, UK, AU, NZ, CA…) now makes it a show of its own, named "<Show> (US)", and TMDB's show from that country is
+  preferred when it's identified. The next scan sorts the episodes out by itself; what you'd watched stays watched.
+
+Update the server only. If a show was picked by hand with Fix match before, check it after the first scan.
+
 ## 0.29.0 (2026-12-06)
 
 ### Added
