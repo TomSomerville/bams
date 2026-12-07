@@ -493,4 +493,7 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
 - **HLS must start at `loadedmetadata`, not only `canplay`** (`Player.tsx` `autoStart`): iPadOS 15's WebKit never fires
   `canplay` when the stream's first picture is a little after 0 (0.125 s on the owner's server); hls.js steps over that
   gap only once playing, so the next episode sat paused.
+- **A show's episode order lives in `items.extra.episode_group`** (a TMDB episode group an admin picked): any code that
+  fills episodes from TMDB must go through `matcher._apply_seasons` (it honours the order), never read
+  `tmdb.season()` episode numbers directly, or a refresh puts the aired-order titles back on DVD-numbered files.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

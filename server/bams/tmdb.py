@@ -115,6 +115,14 @@ class Tmdb:
     def season(self, tv_id: int, number: int) -> dict:
         return self.get(f"/tv/{tv_id}/season/{number}")
 
+    def episode_groups(self, tv_id: int) -> list[dict]:
+        """A show's other episode orders (aired, DVD, absolute, story arc...): [{id, name, type, episode_count...}]."""
+        return self.get(f"/tv/{tv_id}/episode_groups").get("results", [])
+
+    def episode_group(self, group_id: str) -> dict:
+        """One episode order: {id, name, type, groups: [{name, order, episodes: [{order, name, overview...}]}]}."""
+        return self.get(f"/tv/episode_group/{group_id}")
+
     def movie(self, movie_id: int) -> dict:
         return self.get(f"/movie/{movie_id}", append_to_response="external_ids,keywords")  # keywords: holidays.py
 

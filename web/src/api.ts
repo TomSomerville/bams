@@ -303,8 +303,8 @@ export type ItemDetail = ItemSummary & {
   tagline: string | null;
   parsed_title: string | null;
   ids: { tmdb: number | null; imdb: string | null; tvdb: number | null; musicbrainz: string | null };
-  /** Music identification details (MusicBrainz, Wikipedia, photo credit); {} otherwise. */
-  extra: MusicExtra;
+  /** Music identification details (MusicBrainz, Wikipedia, photo credit); shows: the episode order picked. */
+  extra: MusicExtra & { episode_group?: EpisodeGroupRef };
   match_score: number | null;
   ancestors: ItemSummary[];
   children: ItemSummary[];
@@ -355,6 +355,16 @@ export type LibraryNames = {
   title: string; year: number | null;
   seasons?: { season: number; episodes: { n: number | null; title: string }[] }[];
 }[];
+
+/** A TMDB episode order (episode group) picked for a show. */
+export type EpisodeGroupRef = { id: string; name: string | null; type: number | null };
+
+/** GET /api/items/:id/episode-orders: the orders TMDB knows for a show (DVD, absolute, story arc...). */
+export type EpisodeOrders = {
+  current: EpisodeGroupRef | null;
+  orders: (EpisodeGroupRef & { type_label: string | null; episode_count: number | null; group_count: number | null;
+    description: string | null })[];
+};
 
 export type MusicExtra = {
   type?: string | null;

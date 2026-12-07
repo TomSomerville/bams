@@ -9,6 +9,7 @@ Below the threshold the title is marked 'unmatched' (visible in the API) rather 
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
@@ -173,9 +174,47 @@ def fill_keywords(con: sqlite3.Connection, tmdb: Tmdb, lib_id: int) -> int:
     return done
 
 
+# TMDB's episode group types (`/tv/{id}/episode_groups`), as Settings shows them
+GROUP_TYPES = {1: "Original air date", 2: "Absolute", 3: "DVD", 4: "Digital", 5: "Story arc", 6: "Production", 7: "TV"}
+_SPECIALS = re.compile(r"\b(specials?|extras?|bonus|unaired)\b", re.I)
+
+
+def episode_group(con: sqlite3.Connection, show_id: int) -> dict | None:
+    """The episode order an admin picked for a show ({id, name}), or None for TMDB's standard seasons."""
+    r = con.execute("SELECT json_extract(extra, '$.episode_group') FROM items WHERE id=?", (show_id,)).fetchone()
+    return jload(r[0]) if r and r[0] else None
+
+
+def group_seasons(d: dict) -> dict[int, dict]:
+    """An episode group as seasons: {season number: {name, episodes: {episode number: TMDB episode}}}. Its groups in
+    order are seasons 1, 2...; one named like specials/extras is season 0. Episodes are numbered by their place in
+    the group, as files numbered in that order (DVD order, say) are."""
+    out: dict[int, dict] = {}
+    n = 0
+    for g in sorted(d.get("groups") or [], key=lambda g: g.get("order") or 0):
+        if _SPECIALS.search(g.get("name") or ""):
+            num = 0
+        else:
+            n += 1
+            num = n
+        s = out.setdefault(num, {"name": g.get("name"), "episodes": {}})
+        for e in sorted(g.get("episodes") or [], key=lambda e: e.get("order") or 0):
+            s["episodes"][len(s["episodes"]) + 1] = e
+    return out
+
+
 def _apply_seasons(con: sqlite3.Connection, tmdb: Tmdb, images: Path, show_id: int, tv_id: int,
                    only_stale: bool) -> None:
-    """Per season: fetch from TMDB (and download art) first, then one short transaction."""
+    """Per season: fetch from TMDB (and download art) first, then one short transaction. A show with an episode
+    order picked (`episode_group`) takes its episodes' details from that order, by their place in it."""
+    group = episode_group(con, show_id)
+    gseasons = None
+    if group:
+        try:
+            gseasons = group_seasons(tmdb.episode_group(group["id"]))
+        except TmdbError as e:
+            log.info("TMDB episode order %s for tv %s: %s", group["id"], tv_id, e)
+            return  # leave the episodes as they are rather than switch orders behind the admin's back
     for season in con.execute("SELECT id, season_number, metadata_at FROM items WHERE parent_id=? AND kind='season'",
                               (show_id,)).fetchall():
         pending_eps = con.execute("SELECT 1 FROM items WHERE parent_id=? AND kind='episode' AND match_status='pending'",
@@ -186,11 +225,16 @@ def _apply_seasons(con: sqlite3.Connection, tmdb: Tmdb, images: Path, show_id: i
         try:
             sd = tmdb.season(tv_id, season["season_number"])
         except TmdbError as e:
-            log.info("no TMDB season %s for tv %s: %s", season["season_number"], tv_id, e)
-            continue
+            if gseasons is None or season["season_number"] not in gseasons:
+                log.info("no TMDB season %s for tv %s: %s", season["season_number"], tv_id, e)
+                continue
+            sd = {"name": gseasons[season["season_number"]]["name"]}  # the order has it, TMDB's seasons don't
         local = con.execute("SELECT id, episode_number FROM items WHERE parent_id=? AND kind='episode'",
                             (season["id"],)).fetchall()
-        by_num = {e["episode_number"]: e for e in sd.get("episodes", [])}
+        if gseasons is not None and season["season_number"] in gseasons:  # seasons the order lacks keep TMDB's
+            by_num = gseasons[season["season_number"]]["episodes"]
+        else:
+            by_num = {e["episode_number"]: e for e in sd.get("episodes", [])}
         season_poster = tmdb.image(sd.get("poster_path"), SEASON_POSTER, images)
         stills = {ep["id"]: tmdb.image(by_num[ep["episode_number"]].get("still_path"), STILL, images)
                   for ep in local if ep["episode_number"] in by_num}
@@ -201,14 +245,31 @@ def _apply_seasons(con: sqlite3.Connection, tmdb: Tmdb, images: Path, show_id: i
                 sd.get("air_date"), season_poster, sd.get("id"), now(), now(), season["id"]))
             for ep in local:
                 e = by_num.get(ep["episode_number"])
-                if not e:
-                    con.execute("UPDATE items SET match_status='unmatched', updated_at=? WHERE id=?", (now(), ep["id"]))
+                if not e:  # not in TMDB's list (or the order picked): back to what the file says
+                    con.execute("""UPDATE items SET title=COALESCE(parsed_title, 'Episode ' || episode_number,
+                                   'Extra'), overview=NULL, air_date=NULL, runtime=NULL, rating=NULL, still=NULL,
+                                   tmdb_id=NULL, match_status='unmatched', updated_at=? WHERE id=?""",
+                                (now(), ep["id"]))
                     continue
                 con.execute("""UPDATE items SET title=?, overview=?, air_date=?, runtime=?, rating=?, still=?, tmdb_id=?,
                                match_status='matched', metadata_at=?, updated_at=? WHERE id=?""", (
                     e.get("name") or f"Episode {ep['episode_number']}", e.get("overview") or None, e.get("air_date"),
                     e.get("runtime"), e.get("vote_average") or None, stills.get(ep["id"]),
                     e.get("id"), now(), now(), ep["id"]))
+
+
+def set_episode_group(con: sqlite3.Connection, tmdb: Tmdb, images: Path, show_id: int,
+                      group: dict | None) -> None:
+    """Pick a show's episode order ({id, name}; None: TMDB's standard seasons) and apply it to its episodes now."""
+    r = con.execute("SELECT tmdb_id FROM items WHERE id=? AND kind='show'", (show_id,)).fetchone()
+    with Tx(con):
+        if group:
+            con.execute("UPDATE items SET extra=json_set(COALESCE(extra, '{}'), '$.episode_group', json(?)), "
+                        "updated_at=? WHERE id=?", (jdump(group), now(), show_id))
+        else:
+            con.execute("UPDATE items SET extra=json_remove(extra, '$.episode_group'), updated_at=? WHERE id=?",
+                        (now(), show_id))
+    _apply_seasons(con, tmdb, images, show_id, r["tmdb_id"], only_stale=False)
 
 
 def _merge_duplicate(con: sqlite3.Connection, lib_id: int, kind: str, item_id: int, tmdb_id: int) -> int:
@@ -254,6 +315,8 @@ def match_title(con: sqlite3.Connection, tmdb: Tmdb, images: Path, item_id: int,
         tmdb_id = best["id"]
     d = _fetch_title_images(tmdb, images, tmdb.tv(tmdb_id) if kind == "show" else tmdb.movie(tmdb_id))
     with Tx(con):
+        if kind == "show" and it["tmdb_id"] != tmdb_id:  # another show: the order picked was the old one's
+            con.execute("UPDATE items SET extra=json_remove(extra, '$.episode_group') WHERE id=?", (item_id,))
         _apply_title(con, item_id, kind, d, "manual" if manual else "matched", s)
         keep = _merge_duplicate(con, lib_id, kind, item_id, tmdb_id)
     if kind == "show":

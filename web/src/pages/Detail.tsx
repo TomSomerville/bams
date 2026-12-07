@@ -4,6 +4,7 @@ import { MUSIC_KINDS, type FileInfo, type ItemDetail, type ItemSummary, type Rem
 import { Backdrop, Poster } from "../components/Art";
 import { ListToggle, PlayBadge, PosterCard, progressOf } from "../components/Cards";
 import { DownloadButton } from "../components/Download";
+import EpisodeOrder from "../components/EpisodeOrder";
 import FixMatch from "../components/FixMatch";
 import HolidayTags from "../components/HolidayTags";
 import { useAuth } from "../auth";
@@ -285,6 +286,8 @@ export default function Detail() {
   const [seasonIdx, setSeasonIdx] = useState<number | null>(null);
   const [fixing, setFixing] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const [orderRev, setOrderRev] = useState(0);  // remounts the season's episodes after a new order
   const { user } = useAuth();
   const admin = remote ? remote.is_admin : user.is_admin;  // that server's admin
   const isMusic = !!item && MUSIC_KINDS.includes(item.kind);
@@ -348,6 +351,9 @@ export default function Detail() {
             {item.kind === "show" && !!item.episodes && <DownloadButton id={item.id} title={item.title} what=" show" />}
             {(!remote || remote.is_admin) && (  // another server's titles: only its admins can fix them
               <button className="btn ghost" onClick={() => setFixing(true)}><Icon name="edit" /> Fix match</button>)}
+            {item.kind === "show" && admin && !!item.ids.tmdb && (
+              <button className="btn ghost" onClick={() => setOrdering(true)} title="If episodes have the wrong titles">
+                <Icon name="list" /> Episode order</button>)}
             {item.kind === "movie" && admin && (
               <button className="btn ghost" onClick={() => setTagging(true)} title="Upcoming / Recent Holiday rows">
                 <Icon name="calendar" /> Holidays</button>)}
@@ -381,7 +387,7 @@ export default function Detail() {
               </button>
             ))}
           </div>
-          {season && <Episodes key={season.id} season={season} onChange={reload} admin={admin}
+          {season && <Episodes key={`${season.id}.${orderRev}`} season={season} onChange={reload} admin={admin}
             picked={season.id === wantSeason ? pickedEpisode : null} />}
         </section>
       )}
@@ -393,6 +399,10 @@ export default function Detail() {
       )}
       {fixing && <FixMatch item={item} onClose={() => { setFixing(false); reload(); }} />}
       {tagging && <HolidayTags itemId={item.id} title={item.title} onClose={() => setTagging(false)} />}
+      {ordering && <EpisodeOrder item={item} onClose={(changed) => {
+        setOrdering(false);
+        if (changed) { setOrderRev((n) => n + 1); reload(); }
+      }} />}
     </div>
   );
 }

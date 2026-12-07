@@ -190,6 +190,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
 | 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
 | 11-28 | **A wrongly merged movie file is split out by hand and stays apart** (`files.manual.apart`: its title is never folded into another and isn't searched on TMDB by itself; Fix match picks its title). Duplicates are only listed, never merged or removed automatically | Owner: a second film named like "Film – Something Else (2026)" vanished into "Film (2008)" (matching folds titles with one TMDB id). Searching again would find the other film's id again, so the split title waits for Fix match |
+| 12-06 | **A show's episode order is picked by an admin per show** (a TMDB episode group, kept in `items.extra.episode_group`), never guessed, and the files are never renamed | Owner: a show's files are numbered in DVD order and BAMS showed TMDB's aired-order titles on them. TMDB keeps the other orders as episode groups; which one a library follows can't be told from the files |
 | 11-05 | **iPad app** (iPadOS 15+, made for the owner's iPad Air 2 on 15.8.8) = the Android app's shape: the server's web UI in a WKWebView, the app's own pages when no server answers, music in Apple's player (lock screen). **No downloads** on the iPad. Installed with **TrollStore**, built by **GitHub Actions** (no Mac), updates itself from the GitHub releases through TrollStore | Owner: "same features as the Android app", no Mac, no Apple developer account; then "We will just not support downloads on ipad" (Apple's player can't play most originals: MKV, DTS, TrueHD). TrollStore installs are permanent (no 7-day re-signing) on iPadOS 15.8.x |
 | 11-30 | **Songs Apple's player can't play are converted as whole files** for it (`/api/files/{id}/audio?whole=1`, kept in `cache/audio`, 1 GB, oldest out first) and served with Range | Apple's player refuses a stream with no length (CoreMedia -12939 on the live conversion), so the lock screen and next song can't work with it. Converting a song takes seconds |
 | 11-30 | The page knows what the iPad app can do by **`bamsApp.features`** ("music", "fullscreen"), not by version numbers | Android's gates read a version from the user agent; naming features keeps the two apps' versions independent |
@@ -228,6 +229,9 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   (merged on matching), a film/episode with several files, one title in several libraries, same-named titles. A movie
   with several files shows each in its own Playback box; admins split a wrongly merged file out (`apart`, never merged
   again, matched only through Fix match).
+- **Episode order** (0.29.0, admins, show page): pick one of TMDB's episode groups (DVD, absolute, story arc...) for a
+  show whose files are numbered differently from TMDB's aired seasons; episodes take their details by their place in
+  that order (`items.extra.episode_group`, `matcher.group_seasons`).
 - **Probe:** ffprobe summary (container, codecs, resolution, HDR, audio/subtitle tracks; music tags, embedded cover flag).
 - **Music libraries:** artist > album > track from tags (ffprobe) with the folder layout as fallback (disc folders,
   `Artist - Album`, FMA-style names). Album covers from `cover.jpg`/`folder.jpg`… or the embedded picture;
@@ -491,6 +495,23 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-06: Episode order for a show (release 0.29.0)
+- **What / why:** owner: a show's 14 files are numbered in DVD order, but TMDB's seasons list them as first aired, so
+  BAMS put the wrong titles, descriptions and stills on them (and none on the last three, past TMDB's 11).
+- **How:** `Tmdb.episode_groups` / `episode_group`; admins pick one on the show page (`EpisodeOrder.tsx` →
+  `GET /api/items/{id}/episode-orders`, `PUT /api/items/{id}/episode-order {group_id|null}`), stored in
+  `items.extra.episode_group` and applied at once (`matcher.set_episode_group`). `_apply_seasons` reads a picked order
+  with `group_seasons`: its groups in `order` are seasons 1, 2...; a group named like specials/extras is season 0;
+  episodes are numbered by their place. Seasons the order lacks keep TMDB's data. An episode found in neither now goes
+  back to its file's title (it used to keep a stale TMDB title). Fix match to another TMDB show forgets the order.
+- **Files:** `server/bams/tmdb.py`, `matcher.py`, `app.py`; `web/src/components/EpisodeOrder.tsx`,
+  `pages/Detail.tsx`, `api.ts`, `styles.css`; `server/tests/test_episode_order.py`.
+- **Verified:** 476 server tests pass (the known Linux `test_encoder_choice_api` deselected); `tsc` web + tv, web
+  build. A scratch server with mock files and the tests' fake TMDB: the dialog listed both orders, picking the DVD
+  order retitled the season's episodes on the page at once. Not tried against real TMDB (no key used): whether a
+  given show has a DVD order there is TMDB's data.
+- **Left open:** the TV app has no picker (admins pick on the web; the TV shows the result).
 
 ### 2026-12-01: The music notification opens the full player (release 0.28.2, Android 0.2.14)
 - **What / why:** owner: tapping the music player in Android's shade/lock screen opened the app's offline Downloads

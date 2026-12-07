@@ -252,6 +252,11 @@ class SplitShowIn(BaseModel):
     key: str = Field(min_length=1, max_length=300)
 
 
+class EpisodeOrderIn(BaseModel):
+    """A show's episode order: a TMDB episode group id from `/episode-orders`, or null for TMDB's seasons."""
+    group_id: str | None = Field(None, min_length=1, max_length=100)
+
+
 class LinkIn(BaseModel):
     link: str = Field(min_length=1, max_length=500)
     library_id: int
@@ -2296,6 +2301,54 @@ def create_app(paths: Paths, *, start_scheduler: bool = True, web_dir: Path | No
         keep = con.execute("SELECT id FROM items WHERE tmdb_id=? AND kind=? ORDER BY id LIMIT 1",
                            (body.tmdb_id, r["kind"])).fetchone()
         return get_item(keep["id"], con, me)
+
+    def _matched_show(con, item_id: int):
+        r = con.execute("SELECT kind, tmdb_id FROM items WHERE id=?", (item_id,)).fetchone()
+        if not r or r["kind"] != "show":
+            raise HTTPException(404, "no such show")
+        if not r["tmdb_id"]:
+            raise HTTPException(409, "Identify this show on TMDB first (Fix match)")
+        t = tmdb_client(con)
+        if not t:
+            raise HTTPException(409, "TMDB key not configured")
+        return r["tmdb_id"], t
+
+    @app.get("/api/items/{item_id}/episode-orders", dependencies=ADMIN)
+    def episode_orders(item_id: int, con=Depends(db)):
+        """The episode orders TMDB knows for a show (DVD, absolute, story arc...) and the one picked, for shows whose
+        files are numbered in another order than TMDB's seasons. → {current, orders: [{id, name, type...}]}."""
+        tv_id, t = _matched_show(con, item_id)
+        try:
+            groups = t.episode_groups(tv_id)
+        except TmdbError as e:
+            raise HTTPException(502, str(e)) from None
+        finally:
+            t.close()
+        return {"current": matcher.episode_group(con, item_id),
+                "orders": [{"id": g.get("id"), "name": g.get("name"), "type": g.get("type"),
+                            "type_label": matcher.GROUP_TYPES.get(g.get("type")),
+                            "episode_count": g.get("episode_count"), "group_count": g.get("group_count"),
+                            "description": g.get("description") or None} for g in groups if g.get("id")]}
+
+    @app.put("/api/items/{item_id}/episode-order", dependencies=ADMIN)
+    def set_episode_order(item_id: int, body: EpisodeOrderIn, con=Depends(db), me=Depends(current_user)):
+        """Pick the order a show's episode numbers follow (a TMDB episode group, or null for TMDB's seasons): its
+        episodes take their titles, descriptions and pictures from that order at once. Files are never touched."""
+        tv_id, t = _matched_show(con, item_id)
+        try:
+            group = None
+            if body.group_id:
+                found = next((g for g in t.episode_groups(tv_id) if g.get("id") == body.group_id), None)
+                if not found:
+                    raise HTTPException(404, "TMDB has no such episode order for this show")
+                group = {"id": found["id"], "name": found.get("name"), "type": found.get("type")}
+            matcher.set_episode_group(con, t, paths.images, item_id, group)
+        except TmdbError as e:
+            raise HTTPException(502, str(e)) from None
+        finally:
+            t.close()
+        log.info("Episode order of show %d set to %s", item_id, group and group["id"])
+        return get_item(item_id, con, me)
 
     @app.get("/api/items/{item_id}/folders", dependencies=ADMIN)
     def item_folders(item_id: int, con=Depends(db)):
