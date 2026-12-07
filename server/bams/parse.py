@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from guessit import guessit
 
 # Bump when parsing rules change: the next scan re-parses files parsed by an older version.
-PARSER_VERSION = 10
+PARSER_VERSION = 11
 
 # {tmdb-603} [tmdbid=603] {imdb-tt0133093} [imdbid-tt0133093] {tvdb-81189}
 _ID_RE = re.compile(r"[\[{](tmdb|imdb|tvdb)(?:id)?[-=]((?:tt)?\d+)[\]}]", re.I)
@@ -92,6 +92,34 @@ _EDITION_RE = re.compile(
     r"final[ ._-]+cut|alternat(?:e|ive)[ ._-]+cut|ultimate[ ._-]+(?:cut|edition)|imax|colou?ri[sz]ed"
     r")(?![a-z0-9])", re.I)
 _PLEX_EDITION_RE = re.compile(r"\{edition-([^}]+)\}", re.I)
+
+
+# A country tag after a show's name ("<Show> (US)", "<Show> UK"): the same show made in another country is
+# another show, kept apart like an edition and searched on TMDB with a preference for that country.
+_COUNTRY_TAG = re.compile(r"(?<![A-Za-z])([A-Z]{2,3})(?![A-Za-z])")
+_COUNTRY_SAME = {"UK": "GB", "USA": "US"}   # tag as written -> ISO code (guessit's)
+_COUNTRY_LABEL = {"GB": "UK", "USA": "US"}  # tag as written -> how BAMS names it
+
+
+def country_tag(text: str, g: dict) -> str | None:
+    """The country tag guessit found in a show's name ("US", "UK"...), only when it follows the name in capitals:
+    "US and Them" or a show called "Us" are names, not countries."""
+    c, title = g.get("country"), _str(g.get("title"))
+    code = getattr(c, "alpha2", None)
+    if not code or not title:
+        return None
+    for m in _COUNTRY_TAG.finditer(text):
+        tag = m.group(1)
+        if m.start() > 0 and _COUNTRY_SAME.get(tag, tag) == code and title_key(text[:m.start()]).startswith(title_key(title)):
+            return _COUNTRY_LABEL.get(tag, tag)
+    return None
+
+
+def edition_country(edition: str | None) -> str | None:
+    """The ISO country code of a country edition ("UK" -> "GB"), for TMDB's `origin_country`; None otherwise."""
+    if not edition or not re.fullmatch(r"[A-Z]{2,3}", edition):
+        return None
+    return _COUNTRY_SAME.get(edition, edition)
 
 
 def edition_of(name: str | None) -> str | None:
@@ -362,8 +390,11 @@ def parse_episode(rel: str) -> Parsed:
         p.edition = edition_of(show_dir)
         if p.edition:
             p.title = _without_edition(p.title)
+        else:
+            p.edition = country_tag(_clean_dir(show_dir), gd)
     if not p.title:
         p.title = _title(g)
+        p.edition = p.edition or country_tag(stem, g)  # "The.Office.US.S01E01.mkv" with no show folder
     if p.year is None:
         p.year = _int(g.get("year"))
 

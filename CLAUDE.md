@@ -423,6 +423,9 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   with one TMDB id only when their editions match (`_merge_duplicate`), and `_apply_title` puts the edition after the
   TMDB name. `parsed_title` stays the plain name (it's the TMDB search). Cut words count only set apart from the name
   (`parse.edition_of`): "Uncut Gems" and "The Final Cut" are films, not editions; add such names to `test_editions.py`.
+  A show's country tag is an edition too ("US", "UK": `parse.country_tag`, only capitals after the name; the matcher
+  prefers TMDB's `origin_country`, `edition_country`). A file re-read into another episode/movie copies its watched
+  state (`items.link_file`): keep that, or a parser change that re-keys titles loses everyone's history.
 - **A holiday Shuffle is untracked** (`random.tsx` web + TV `untracked`): the players skip progress and resume only when
   the video was reached through the shuffle (web navigation state `shuffle`, TV player route `shuffle`), never just
   because its id is in the session's queue, or opening that episode normally later would go untracked too.

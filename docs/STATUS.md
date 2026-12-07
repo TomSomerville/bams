@@ -190,6 +190,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 11-25 | **Conversions read the sound through a second input of the same file only when it's stored far from its picture** (`stream.audio_lags`, a short ffprobe read, cached per file), not for every conversion | Files from a converter (and remuxes of them) kept the sound for 0:00 next to the picture minutes later; FFmpeg reads in file order, so HLS segments came out silent. A second input fixes it, but reads the file twice: not worth it for the files that are fine |
 | 11-28 | **Titles whose files are gone are removed by hand, one title at a time** (admin's "Remove from BAMS" on a movie's/show's page), never by scans and not library-wide | Owner: deleted a test movie and wanted it gone, "only on pages, not for whole libraries". Scans keep missing files because a half-mounted share would empty a library; the button re-checks each file and refuses while the library folder can't be reached |
 | 11-28 | **A wrongly merged movie file is split out by hand and stays apart** (`files.manual.apart`: its title is never folded into another and isn't searched on TMDB by itself; Fix match picks its title). Duplicates are only listed, never merged or removed automatically | Owner: a second film named like "Film – Something Else (2026)" vanished into "Film (2008)" (matching folds titles with one TMDB id). Searching again would find the other film's id again, so the split title waits for Fix match |
+| 12-06 | **A country tag after a show's name ("<Show> (US)", "(UK)") makes it a show of its own** (an edition "US"/"UK"), and its TMDB search prefers shows from that country | Owner: the US and UK versions of a show were one show (both read as the plain name, so their episodes were mixed and Split out had nothing to split). Only capital tags after the name count ("US and Them", "Us" are names) |
 | 12-06 | **A show's episode order is picked by an admin per show** (a TMDB episode group, kept in `items.extra.episode_group`), never guessed, and the files are never renamed | Owner: a show's files are numbered in DVD order and BAMS showed TMDB's aired-order titles on them. TMDB keeps the other orders as episode groups; which one a library follows can't be told from the files |
 | 11-05 | **iPad app** (iPadOS 15+, made for the owner's iPad Air 2 on 15.8.8) = the Android app's shape: the server's web UI in a WKWebView, the app's own pages when no server answers, music in Apple's player (lock screen). **No downloads** on the iPad. Installed with **TrollStore**, built by **GitHub Actions** (no Mac), updates itself from the GitHub releases through TrollStore | Owner: "same features as the Android app", no Mac, no Apple developer account; then "We will just not support downloads on ipad" (Apple's player can't play most originals: MKV, DTS, TrueHD). TrollStore installs are permanent (no 7-day re-signing) on iPadOS 15.8.x |
 | 11-30 | **Songs Apple's player can't play are converted as whole files** for it (`/api/files/{id}/audio?whole=1`, kept in `cache/audio`, 1 GB, oldest out first) and served with Range | Apple's player refuses a stream with no length (CoreMedia -12939 on the live conversion), so the lock screen and next song can't work with it. Converting a song takes seconds |
@@ -495,6 +496,23 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-06: US and UK versions of a show kept apart (release 0.29.1)
+- **What / why:** owner: their "<Show> (US) …" and "<Show> (UK)" folders showed as one show (Split out
+  had nothing to offer: both folders read as the plain name, so they were one title from the scan on).
+- **How:** guessit already read the tag (`country`); the parser dropped it. `parse.country_tag` keeps a capital tag
+  that follows the show folder's name (or a loose file's) as the show's edition, labelled as BAMS names it (GB → "UK",
+  USA → "US"); parser 11 re-reads every file at the next scan. `matcher.best_match(country=)` adds 0.1 for TMDB results
+  from that country (`origin_country`, `parse.edition_country`) and takes 0.1 off others. `items.edition_name` doesn't
+  add "(US)" twice when TMDB's name has it. `items.link_file` copies a re-read file's watched state to its new
+  episode/movie, so the re-keyed shows keep everyone's history (both versions get it where one episode held both).
+- **Files:** `server/bams/parse.py`, `items.py`, `matcher.py`; `server/tests/test_editions.py`.
+- **Verified:** 489 server tests pass (known Linux `test_encoder_choice_api` deselected); new tests: tag reading
+  (and names that only look like one), an older merge split by the next scan with the watched episode still watched,
+  each version matched to its own country's TMDB show. Dry run over the sandbox's show files and the tests' 92 paths:
+  only the tagged one changed. Not dry-run over the owner's library (no access from the Linux PC).
+- **Left open:** show-level state of a re-keyed show (watch list entry, a Fix match pick, an episode order) isn't
+  carried over: the new show is matched afresh. Words after the tag ("… Edition") aren't read as an edition.
 
 ### 2026-12-06: Episode order for a show (release 0.29.0)
 - **What / why:** owner: a show's 14 files are numbered in DVD order, but TMDB's seasons list them as first aired, so

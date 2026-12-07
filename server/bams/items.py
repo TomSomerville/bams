@@ -17,8 +17,10 @@ def _insert_item(con: sqlite3.Connection, lib_id: int, kind: str, title: str, **
 
 
 def edition_name(title: str, edition: str | None) -> str:
-    """How an edition's title is shown: "M*A*S*H (No Laugh Track)"."""
-    return f"{title} ({edition})" if edition else title
+    """How an edition's title is shown: "M*A*S*H (No Laugh Track)" (not twice: TMDB's "Queer as Folk (US)")."""
+    if not edition or (title or "").casefold().endswith(f"({edition})".casefold()):
+        return title
+    return f"{title} ({edition})"
 
 
 def get_or_create_title(con: sqlite3.Connection, lib_id: int, kind: str, title: str, year: int | None,
@@ -84,7 +86,9 @@ def get_or_create_episode(con: sqlite3.Connection, lib_id: int, season_id: int, 
 
 
 def link_file(con: sqlite3.Connection, lib_id: int, file_id: int, p: Parsed) -> list[int]:
-    """(Re)attach a file to the items it contains. Unrecognised files stay indexed but unlinked."""
+    """(Re)attach a file to the items it contains. Unrecognised files stay indexed but unlinked. A file re-read into
+    another movie/episode (a parser change: "<Show> (US)" became a show of its own) takes its watched state along."""
+    was = [r[0] for r in con.execute("SELECT item_id FROM file_items WHERE file_id = ?", (file_id,))]
     con.execute("DELETE FROM file_items WHERE file_id = ?", (file_id,))
     if not p.recognized:
         return []
@@ -96,7 +100,17 @@ def link_file(con: sqlite3.Connection, lib_id: int, file_id: int, p: Parsed) -> 
         targets = [get_or_create_episode(con, lib_id, season, p.season, e, p.episode_title if len(p.episodes) == 1 else None)
                    for e in p.episodes] if p.episodes else [get_or_create_episode(con, lib_id, season, p.season, None, p.episode_title)]
     con.executemany("INSERT OR IGNORE INTO file_items (file_id, item_id) VALUES (?, ?)", [(file_id, t) for t in targets])
+    if len(was) == 1 and len(targets) == 1 and was[0] != targets[0]:
+        _copy_watch_state(con, was[0], targets[0])
     return targets
+
+
+def _copy_watch_state(con: sqlite3.Connection, src: int, dest: int) -> None:
+    """Give `dest` what each account had watched of `src`, where it has nothing of its own yet (`src` may keep
+    other files: two shows' episodes wrongly read as one held both)."""
+    cols = "user_id, position, duration, watched, play_count, last_watched_at, updated_at"
+    con.execute(f"INSERT OR IGNORE INTO watch_state (item_id, {cols}) SELECT ?, {cols} FROM watch_state WHERE item_id=?",
+                (dest, src))
 
 
 def cleanup_orphans(con: sqlite3.Connection, lib_id: int) -> int:

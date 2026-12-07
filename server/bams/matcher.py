@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import duplicates, items
 from .db import Tx, jdump, jload, now
-from .parse import title_key
+from .parse import edition_country, title_key
 from .tmdb import InvalidKey, Tmdb, TmdbError
 
 log = logging.getLogger(__name__)
@@ -62,7 +62,9 @@ def score(query: str, year: int | None, names: list[str], result_year: int | Non
     return s - 0.01 * rank  # TMDB already orders by relevance/popularity
 
 
-def best_match(results: list[dict], query: str, year: int | None, kind: str) -> tuple[dict | None, float]:
+def best_match(results: list[dict], query: str, year: int | None, kind: str,
+               country: str | None = None) -> tuple[dict | None, float]:
+    """`country`: a show tagged with one ("<Show> (UK)") prefers TMDB's shows from there."""
     best, best_s = None, 0.0
     for rank, r in enumerate(results[:10]):
         if kind == "show":
@@ -70,17 +72,20 @@ def best_match(results: list[dict], query: str, year: int | None, kind: str) -> 
         else:
             names, ry = [r.get("title"), r.get("original_title")], _year(r.get("release_date"))
         s = score(query, year, names, ry, rank)
+        if country and r.get("origin_country"):
+            s += 0.1 if country in r["origin_country"] else -0.1
         if s > best_s:
             best, best_s = r, s
     return best, best_s
 
 
-def choose(results: list[dict], query: str, year: int | None, kind: str) -> tuple[dict | None, float]:
+def choose(results: list[dict], query: str, year: int | None, kind: str,
+           country: str | None = None) -> tuple[dict | None, float]:
     """The result to accept, or (best, score) below ACCEPT if none. A wrong year costs 0.25; but the year in a
     scene name is often an episode's air year ("S07E01.2017") or a season's, so a near-exact title still wins."""
-    best, s = best_match(results, query, year, kind)
+    best, s = best_match(results, query, year, kind, country)
     if year and (not best or s < ACCEPT):
-        alt, s2 = best_match(results, query, None, kind)
+        alt, s2 = best_match(results, query, None, kind, country)
         if alt and s2 >= EXACT:
             return alt, s2
     return best, s
@@ -305,7 +310,8 @@ def match_title(con: sqlite3.Connection, tmdb: Tmdb, images: Path, item_id: int,
     if tmdb_id is None:
         search = tmdb.search_tv if kind == "show" else tmdb.search_movie
         results = search(query, year) or (search(query) if year else [])
-        best, s = choose(results, query, year, kind)
+        country = edition_country(it["edition"]) if kind == "show" else None
+        best, s = choose(results, query, year, kind, country)
         if not best or s < ACCEPT:
             with Tx(con):
                 con.execute("UPDATE items SET match_status='unmatched', match_score=?, updated_at=? WHERE id=?",
