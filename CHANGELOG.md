@@ -3,6 +3,18 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.29.0 (2026-12-06)
+
+### Added
+- **Episode order for a show.** Some shows' files are numbered in DVD or story order, but TMDB lists episodes in the
+  order they first aired, so episodes got another episode's title, description and picture (and the last few none at
+  all). Admins now have an **Episode order** button on a show's page: it lists the other orders TMDB knows for the show
+  (DVD, absolute, story arc...) and re-reads every episode's details in the one you pick, by its place in that order.
+  Your files aren't touched, and **TMDB's seasons** switches back. The choice is kept through rescans and refreshes;
+  Fix match to another show forgets it.
+
+Update the server only: the TV, Android and iPad apps show the new titles without an update.
+
 ## 0.28.2 (2026-12-01)
 
 ### Changed
