@@ -3,6 +3,19 @@
 What changed in each BAMS release. To update, run the newer installer over the old one: it keeps your libraries,
 accounts, watch history and settings ([docs/INSTALL.md](docs/INSTALL.md#updating)).
 
+## 0.29.2 (2026-12-14)
+
+### Fixed
+- **Missing pictures come back at the next scan.** Posters, backdrops, episode pictures, album covers and artist
+  photos are files in the data folder (`images`), apart from the database. A server moved to another machine with only
+  its databases, or one whose `images` folder was lost, showed most titles without a picture, and rescanning didn't
+  bring them back. A scan now checks that every picture a library uses is still there and gets the missing ones
+  again: movie and show pictures from TMDB, your own covers from the music folders, other covers and artist photos
+  from where they came from. A large library takes a while the first time.
+
+Update the server only, then scan each library once (or wait for the automatic scan). When moving a server, copy the
+whole data folder if you can: it also holds the subtitles you downloaded.
+
 ## 0.29.1 (2026-12-06)
 
 ### Fixed
