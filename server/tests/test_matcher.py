@@ -131,3 +131,84 @@ def test_unmatched_titles_are_retried_after_a_reparse_or_new_matcher_rules(env):
     t = Tmdb(TOKEN, transport=fake_tmdb([]))
     assert matcher.match_library(con, t, paths.images, lib_id).matched == 0
     assert matcher.match_library(con, t, paths.images, lib_id, retry_unmatched=True).matched == 1
+
+
+def test_scan_restores_pictures_missing_from_the_data_dir(env):
+    """A data dir moved without its images/ folder: the database still names every picture. The next scan's
+    matching step downloads them again under the same paths, without asking TMDB's API about titles it knows."""
+    import shutil
+    paths, media, con = env
+    make_tree(media, ["The Simpsons/Season 35/The.Simpsons.S35E01.mkv", "The Simpsons/Season 35/The.Simpsons.S35E02.mkv"])
+    lib_id = library.create(con, paths.root, "TV", "show", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    calls: list = []
+    t = Tmdb(TOKEN, transport=fake_tmdb(calls))
+    assert matcher.match_library(con, t, paths.images, lib_id).restored == 0
+    named = {rel for row in con.execute("SELECT poster, backdrop, still FROM items") for rel in row if rel}
+    assert len(named) == 5  # show poster + backdrop, season poster, two episode pictures
+    before = con.execute("SELECT id, poster, backdrop, still, metadata_at FROM items ORDER BY id").fetchall()
+
+    shutil.rmtree(paths.images / "tmdb")
+    calls.clear()
+    st = matcher.match_library(con, t, paths.images, lib_id)
+    assert st.restored == 5 and all((paths.images / rel).is_file() for rel in named)
+    assert {c.url.host for c in calls} == {"image.tmdb.org"}  # pictures only
+    assert con.execute("SELECT id, poster, backdrop, still, metadata_at FROM items ORDER BY id").fetchall() == before
+
+    calls.clear()
+    assert matcher.match_library(con, t, paths.images, lib_id).restored == 0 and calls == []  # nothing missing
+
+
+def test_a_picture_tmdb_dropped_is_not_asked_for_every_scan(env):
+    paths, media, con = env
+    make_tree(media, ["The Simpsons/Season 35/The.Simpsons.S35E01.mkv"])
+    lib_id = library.create(con, paths.root, "TV", "show", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    t = Tmdb(TOKEN, transport=fake_tmdb([]))
+    matcher.match_library(con, t, paths.images, lib_id)
+    show = con.execute("SELECT * FROM items WHERE kind='show'").fetchone()
+    (paths.images / show["poster"]).unlink()
+
+    calls: list = []
+    inner = fake_tmdb(calls)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "image.tmdb.org" and req.url.path.endswith("/simp.jpg"):
+            calls.append(req)
+            return httpx.Response(404)
+        return inner.handler(req)
+
+    t = Tmdb(TOKEN, transport=httpx.MockTransport(handler))
+    assert matcher.match_library(con, t, paths.images, lib_id).restored == 0
+    after = con.execute("SELECT * FROM items WHERE kind='show'").fetchone()
+    assert after["poster"] is None and after["backdrop"] == show["backdrop"]
+    assert any(c.url.path == "/3/tv/456" for c in calls)  # the title was refreshed in the same scan
+    calls.clear()
+    matcher.match_library(con, t, paths.images, lib_id)
+    assert not any(c.url.path.endswith("/simp.jpg") for c in calls)  # not asked for again
+
+
+def test_unreachable_image_server_forgets_nothing(env):
+    import shutil
+    paths, media, con = env
+    make_tree(media, [f"The Simpsons/Season 35/The.Simpsons.S35E0{n}.mkv" for n in (1, 2)]
+              + [f"The Simpsons/Season 36/The.Simpsons.S36E0{n}.mkv" for n in (1, 2)])
+    lib_id = library.create(con, paths.root, "TV", "show", [str(media)])
+    scan_library(con, lib_id, do_probe=False)
+    matcher.match_library(con, Tmdb(TOKEN, transport=fake_tmdb([])), paths.images, lib_id)
+    before = con.execute("SELECT id, poster, backdrop, still, metadata_at FROM items ORDER BY id").fetchall()
+    shutil.rmtree(paths.images / "tmdb")  # 8 pictures
+
+    calls: list = []
+    down = Tmdb(TOKEN, transport=httpx.MockTransport(lambda req: calls.append(req) or httpx.Response(503)))
+    assert matcher.match_library(con, down, paths.images, lib_id).restored == 0
+    assert len(calls) == 5  # gave up; the rest waits for the next scan
+    assert con.execute("SELECT id, poster, backdrop, still, metadata_at FROM items ORDER BY id").fetchall() == before
+    assert matcher.match_library(con, Tmdb(TOKEN, transport=fake_tmdb([])), paths.images, lib_id).restored == 8
+
+
+def test_restore_refuses_paths_outside_the_tmdb_cache(tmp_path):
+    t = Tmdb(TOKEN, transport=fake_tmdb([]))
+    for rel in ("tmdb/w500/../../x.jpg", "music/ab/abc.jpg", "tmdb/w500/a/b.jpg", "tmdb//etc/passwd"):
+        assert t.restore(rel, tmp_path) is False
+    assert t.restore("tmdb/w500/abc-1_x.jpg", tmp_path) is True and (tmp_path / "tmdb/w500/abc-1_x.jpg").is_file()

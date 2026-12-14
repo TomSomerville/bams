@@ -499,4 +499,8 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
 - **A show's episode order lives in `items.extra.episode_group`** (a TMDB episode group an admin picked): any code that
   fills episodes from TMDB must go through `matcher._apply_seasons` (it honours the order), never read
   `tmdb.season()` episode numbers directly, or a refresh puts the aired-order titles back on DVD-numbered files.
+- **A picture's path in the database doesn't mean the file exists** (0.29.2): a data dir moved without `images/` keeps
+  every path. Scans restore them (`matcher.restore_images`, `music._drop_lost_art`); music test rows with a made-up
+  `poster` path lose it at the next `fill_artwork` (the file isn't there), so write a real file when a test needs the
+  poster to stay. `poster_src` may hold `lost` (a download to fetch again) or `from: null`.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

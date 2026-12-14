@@ -481,6 +481,7 @@ class ArtStats:
     albums_checked: int = 0
     album_covers: int = 0
     artist_images: int = 0
+    lost: int = 0  # pictures whose file was gone from the data dir (read or downloaded again)
     errors: int = 0
 
     def as_dict(self) -> dict:
@@ -574,6 +575,22 @@ def embedded_picture(path: Path) -> bytes | None:
     return r.stdout if r.returncode == 0 and r.stdout else None
 
 
+def _drop_lost_art(con: sqlite3.Connection, images: Path, lib_id: int) -> int:
+    """Covers and artist pictures whose file is gone from the data dir (a data dir moved without its images/
+    folder, a cleaned-up disk): forget them, so this scan reads the folder's or the file's own picture again. One
+    that was downloaded is marked (`poster_src.lost`) for music_match.match_music_library to fetch again."""
+    rows = con.execute("""SELECT id, poster, poster_src FROM items WHERE library_id=? AND kind IN ('album', 'artist')
+                          AND poster IS NOT NULL""", (lib_id,)).fetchall()
+    lost = [(r["id"], (jload(r["poster_src"]) or {}).get("from")) for r in rows if not (images / r["poster"]).is_file()]
+    if lost:
+        with Tx(con):
+            for item_id, src in lost:
+                con.execute("UPDATE items SET poster=NULL, poster_src=? WHERE id=?",
+                            (jdump({"lost": src}) if src in ("caa", "commons") else None, item_id))
+        log.info("%d music pictures were missing from the data folder; getting them again", len(lost))
+    return len(lost)
+
+
 def fill_artwork(con: sqlite3.Connection, images: Path, lib_id: int,
                  side: dict[Path, list[readonly.FileEntry]] | None = None) -> ArtStats:
     """Album covers and artist images.
@@ -584,6 +601,7 @@ def fill_artwork(con: sqlite3.Connection, images: Path, lib_id: int,
     look, so albums without any art don't cost an FFmpeg run every scan. `side` = the images the scan's walk
     saw, by folder (no extra folder listings); without it the folders are listed."""
     stats = ArtStats()
+    stats.lost = _drop_lost_art(con, images, lib_id)
     roots = {r["id"]: Path(r["path"]) for r in con.execute("SELECT id, path FROM library_roots WHERE library_id=?", (lib_id,))}
     tracks_of: dict[int, list[sqlite3.Row]] = {}
     for t in con.execute("""SELECT t.parent_id album, t.updated_at, f.root_id, f.rel_path, f.probe FROM items t
@@ -626,6 +644,8 @@ def fill_artwork(con: sqlite3.Connection, images: Path, lib_id: int,
                             break
                 new_src = {"from": "embedded" if poster else (src.get("from") if al["poster"] else None),
                            "checked": now()}
+                if not poster and src.get("lost"):
+                    new_src["lost"] = src["lost"]  # still to be downloaded again (_drop_lost_art)
         if new_src is not None:
             with Tx(con):
                 con.execute("UPDATE items SET poster=COALESCE(?, poster), poster_src=? WHERE id=?",

@@ -262,7 +262,7 @@ def test_folder_cover_and_artist_image_preferred(tmp_path):
     try:
         lib = c.post("/api/libraries", json={"name": "Music", "type": "music", "paths": [str(media)]}).json()
         res = run_scan(paths, lib["id"], do_match=False)  # offline: identification has its own tests
-        assert res["artwork"] == {"albums_checked": 1, "album_covers": 1, "artist_images": 1, "errors": 0}
+        assert res["artwork"] == {"albums_checked": 1, "album_covers": 1, "artist_images": 1, "lost": 0, "errors": 0}
         album = c.get(f"/api/libraries/{lib['id']}/items?kind=album").json()[0]
         assert album["poster"].endswith(".png")  # the folder image beat the embedded one
         artist = c.get(f"/api/libraries/{lib['id']}/items").json()[0]

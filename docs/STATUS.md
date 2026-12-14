@@ -224,7 +224,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - **Grouping:** `item_keys` aliases so differently-named folders of one show (e.g. "Bobs Burgers S01-S08…" and
   "Bob's Burgers (2011) S14…") become one show, and stay merged on later scans.
 - **TMDB matcher:** path-id hints → `/find`, else search + confidence score (≥0.80) → details, images, seasons,
-  episodes. Duplicate titles are merged. Low confidence → "unmatched" (never guessed). Refresh before 6 months.
+  episodes. Duplicate titles are merged. Low confidence → "unmatched" (never guessed). Refresh before 6 months. Pictures missing from the data dir are downloaded again at the next scan (0.29.2).
   Fix-match endpoint; Fix match lists the title's folders/files (`/api/items/{id}/folders`).
 - **Possible duplicates** (`duplicates.py`, Settings, admins): titles holding files found under different names
   (merged on matching), a film/episode with several files, one title in several libraries, same-named titles. A movie
@@ -496,6 +496,31 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-14: Scans get missing pictures again (release 0.29.2)
+- **What / why:** owner: after moving their server to another machine with only `bams.db` and `security.db`, most
+  movies and shows had no pictures, and scanning didn't help. Pictures are files in the data dir's `images/`; the
+  database only names them, and a scan never downloaded one again for a title it had already matched (only at the
+  ~5-month refresh).
+- **How:** `matcher.restore_images` (in `match_library`, before the refresh): every `tmdb/…` path the library's
+  `poster`/`backdrop`/`still` columns name whose file is missing is downloaded again from that path
+  (`Tmdb.restore`: image CDN only, no API call, same path, nothing else changes). A picture TMDB answers 404/410 for
+  is forgotten and its title (an episode: its season) marked due, so the refresh right after fetches the current one;
+  5 failures in a row stop the step and forget nothing. Music: `music._drop_lost_art` (start of `fill_artwork`)
+  clears album/artist posters whose file is gone, so folder and embedded pictures are read again; downloaded ones are
+  marked `poster_src.lost` and `match_music_library` fetches them again (a refresh of that item, no 50-per-scan
+  limit), asking once only. Scan results gained `match.restored` and `artwork.lost`.
+- **Files:** `server/bams/matcher.py`, `tmdb.py`, `music.py`, `music_match.py`; tests in `test_matcher.py`,
+  `test_music_extras.py`, `test_music.py`.
+- **Verified:** 494 server tests pass (known Linux `test_encoder_choice_api` deselected); new tests: all pictures of
+  a show back under the same paths with image requests only, a dropped picture not asked for again, an unreachable
+  image server forgets nothing, `restore` refuses paths outside the TMDB cache, music art of all three sources back.
+  Real run on a copy of the sandbox's database without its `images/`: one music scan brought back all 10 pictures
+  (6 folder covers, 4 Commons photos from the network), a second found nothing to do. The TMDB side ran against the
+  fake only (the sandbox has no key).
+- **Left open:** the owner's server after the update (not yet confirmed there). Downloaded subtitles
+  (`cache/subtitles/`) lost in such a move aren't re-downloaded (that would cost OpenSubtitles quota). Posters of
+  titles in another library that share a picture are restored by that library's own scan.
 
 ### 2026-12-06: US and UK versions of a show kept apart (release 0.29.1)
 - **What / why:** owner: their "<Show> (US) …" and "<Show> (UK)" folders showed as one show (Split out

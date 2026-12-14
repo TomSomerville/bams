@@ -365,3 +365,58 @@ def test_flac_output_through_the_api(tmp_path):
         assert r.status_code == 200 and r.headers["content-type"] == "audio/flac" and r.content[:4] == b"fLaC"
     finally:
         readonly.set_protected_roots([])
+
+
+def test_scan_restores_music_art_missing_from_the_data_dir(env):
+    """A data dir moved without its images/ folder: the owner's own covers are read again from the music folders,
+    downloaded ones are fetched again, and one that can't be had any more isn't asked for at every scan."""
+    import shutil
+
+    import httpx
+    paths, media, con = env
+    make_tree(media, ["Real Artist/Real Album/01 - Track One.mp3", "Real Artist/Real Album/02 - Track Two.mp3",
+                      "Other Artist/Own/01 - x.mp3"])
+    (media / "Other Artist/Own/cover.jpg").write_bytes(JPEG + b"own")
+    lib_id = library.create(con, paths.root, "Music", "music", [str(media)])
+
+    def scan(transport):
+        art = music.fill_artwork(con, paths.images, lib_id, scan_library(con, lib_id, do_probe=False).side)
+        with MusicBrainz(transport=transport, min_interval=0) as mb:
+            music_match.match_music_library(con, mb, paths.images, lib_id)
+        return art
+
+    def art():
+        return {r["title"]: (r["poster"], jload(r["poster_src"]) or {}) for r in con.execute(
+            "SELECT title, poster, poster_src FROM items WHERE kind IN ('album', 'artist') ORDER BY id")}
+
+    assert scan(fake([])).lost == 0
+    before = art()
+    assert [before[t][1].get("from") for t in ("Own", "Real Album", "Real Artist")] == ["folder", "caa", "commons"]
+
+    shutil.rmtree(paths.images / "music")
+    calls: list = []
+    assert scan(fake(calls)).lost == 3
+    assert art() == before and all((paths.images / p).is_file() for p, _ in before.values() if p)
+    assert (paths.images / before["Own"][0]).read_bytes() == JPEG + b"own"
+    calls.clear()
+    assert scan(fake(calls)).lost == 0 and calls == []  # all there: nothing asked
+
+    # the Cover Art Archive no longer has the cover: asked once, then left alone until the usual refresh
+    shutil.rmtree(paths.images / "music")
+    inner = fake(calls)
+    gone = httpx.MockTransport(lambda req: httpx.Response(404) if req.url.host == "coverartarchive.org"
+                               else inner.handler(req))
+    assert scan(gone).lost == 3
+    now_ = art()
+    assert now_["Real Album"][0] is None and "lost" not in now_["Real Album"][1]
+    assert now_["Own"] == before["Own"] and now_["Real Artist"] == before["Real Artist"]
+    calls.clear()
+    assert scan(gone).lost == 0 and calls == []
+
+    # MusicBrainz down: the mark stays, and the next scan that reaches it gets the pictures
+    shutil.rmtree(paths.images / "music")
+    con.execute("UPDATE items SET poster=?, poster_src=? WHERE title='Real Album'",
+                (before["Real Album"][0], jdump({"from": "caa"})))
+    assert scan(fake([], down=True)).lost == 3
+    assert art()["Real Album"][0] is None and art()["Real Artist"][0] is None
+    assert scan(fake([])).lost == 0 and art() == before

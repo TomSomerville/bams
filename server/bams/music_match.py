@@ -430,6 +430,32 @@ def match_music_library(con: sqlite3.Connection, mb: MusicBrainz, images: Path, 
         if kind == "artist":
             set_setting(con, rules_key, str(ARTIST_RULES))
 
+    # Downloaded art whose file is gone from the data dir (music.fill_artwork marked it): a refresh fetches it again.
+    lost = con.execute("""SELECT id, kind, mbid, match_status FROM items WHERE library_id=? AND kind IN ('album', 'artist')
+                          AND poster IS NULL AND mbid IS NOT NULL AND json_extract(poster_src, '$.lost') IS NOT NULL
+                          ORDER BY id""", (lib_id,)).fetchall()
+    for i, r in enumerate(lost):
+        if progress:
+            progress("Restoring missing music pictures", i, len(lost))
+        if not con.execute("SELECT 1 FROM items WHERE id=?", (r["id"],)).fetchone():
+            continue  # merged away meanwhile
+        fn = match_album if r["kind"] == "album" else match_artist
+        try:
+            fn(con, mb, images, r["id"], mbid=r["mbid"], manual=r["match_status"] == "manual", refresh=True,
+               lang=lang, stats=stats)
+            failures = 0
+        except MusicLookupError as e:
+            stats.errors += 1
+            failures += 1
+            log.warning("MusicBrainz lookup failed for %s %s: %s", r["kind"], r["id"], e)
+            if failures >= _GIVE_UP_AFTER:
+                log.warning("MusicBrainz keeps failing; the rest waits for the next scan")
+                return stats
+            continue
+        with Tx(con):  # asked once: whether or not a picture came, don't ask again every scan
+            con.execute("UPDATE items SET poster_src=json_remove(poster_src, '$.lost') WHERE id=? AND poster IS NULL",
+                        (r["id"],))
+
     # Identified a while ago: look them up again (oldest first, a few per scan).
     stale = con.execute("""SELECT id, kind, mbid, match_status FROM items WHERE library_id=? AND kind IN ('album', 'artist')
                            AND match_status IN ('matched', 'manual') AND mbid IS NOT NULL

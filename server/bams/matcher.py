@@ -35,6 +35,7 @@ class MatchStats:
     matched: int = 0
     unmatched: int = 0
     refreshed: int = 0
+    restored: int = 0  # pictures whose file was gone from the data dir, downloaded again
     merged: int = 0
     errors: int = 0
 
@@ -331,6 +332,47 @@ def match_title(con: sqlite3.Connection, tmdb: Tmdb, images: Path, item_id: int,
     return True
 
 
+_GIVE_UP_AFTER = 5  # image downloads failing in a row: the CDN is unreachable, the rest waits for the next scan
+
+
+def restore_images(con: sqlite3.Connection, tmdb: Tmdb, images: Path, lib_id: int, progress=None) -> int:
+    """Download again the pictures this library's titles point at but the data dir no longer has (a data dir
+    moved to another machine without its images/ folder, a cleaned-up disk). They come back under the path the
+    database already has, so nothing else changes and no API call is spent. A picture TMDB no longer has is
+    forgotten and its title marked due for a refresh, so it isn't asked for at every scan. Returns how many came
+    back."""
+    wanted = {rel for row in con.execute(
+        """SELECT poster, backdrop, still FROM items WHERE library_id=?
+           AND (poster LIKE 'tmdb/%' OR backdrop LIKE 'tmdb/%' OR still LIKE 'tmdb/%')""", (lib_id,)).fetchall()
+        for rel in row if rel and rel.startswith("tmdb/")}
+    missing = sorted(rel for rel in wanted if not (images / rel).is_file())  # disk and network: no transaction open
+    restored = failures = 0
+    for i, rel in enumerate(missing):
+        if progress:
+            progress("Restoring missing pictures", i, len(missing))
+        got = tmdb.restore(rel, images)
+        if got:
+            restored += 1
+            failures = 0
+        elif got is False:
+            with Tx(con):
+                # an episode's picture comes with its season's details
+                con.execute("""UPDATE items SET metadata_at=NULL WHERE id IN (
+                                   SELECT CASE WHEN kind='episode' THEN parent_id ELSE id END FROM items
+                                   WHERE library_id=? AND ? IN (poster, backdrop, still))""", (lib_id, rel))
+                for col in ("poster", "backdrop", "still"):
+                    con.execute(f"UPDATE items SET {col}=NULL WHERE library_id=? AND {col}=?", (lib_id, rel))
+        else:
+            failures += 1
+            if failures >= _GIVE_UP_AFTER:
+                log.warning("TMDB's image server keeps failing; %d missing pictures wait for the next scan",
+                            len(missing) - i - 1 + failures)
+                break
+    if missing:
+        log.info("restored %d of %d missing pictures", restored, len(missing))
+    return restored
+
+
 def match_library(con: sqlite3.Connection, tmdb: Tmdb, images: Path, lib_id: int, *, retry_unmatched: bool = False,
                   progress=None) -> MatchStats:
     stats = MatchStats()
@@ -351,6 +393,9 @@ def match_library(con: sqlite3.Connection, tmdb: Tmdb, images: Path, lib_id: int
         except TmdbError as e:
             stats.errors += 1
             log.warning("TMDB error on item %s: %s", row["id"], e)
+
+    # before the refresh below: a title whose picture TMDB dropped is refreshed there, in this same scan
+    stats.restored = restore_images(con, tmdb, images, lib_id, progress)
 
     # Matched shows: fill in seasons/episodes added since, and refresh anything older than ~5 months.
     stale_before = now() - REFRESH_AFTER

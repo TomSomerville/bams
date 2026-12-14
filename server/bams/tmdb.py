@@ -137,14 +137,30 @@ class Tmdb:
         dest = cache_dir / rel
         if dest.exists():
             return rel
+        return rel if self._fetch_image(f"{size}{tmdb_path}", dest) else None
+
+    def _fetch_image(self, path: str, dest: Path) -> bool | None:
+        """True: saved. False: TMDB has no such image (any more). None: couldn't tell (network, server error)."""
         try:
-            r = self.img_http.get(f"{IMAGES}/{size}{tmdb_path}")
+            r = self.img_http.get(f"{IMAGES}/{path}")
+            if r.status_code in (404, 410):
+                log.info("TMDB has no image %s (%s)", path, r.status_code)
+                return False
             r.raise_for_status()
         except httpx.HTTPError as e:
-            log.warning("image download failed %s: %s", tmdb_path, e)
+            log.warning("image download failed %s: %s", path, e)
             return None
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(dest.suffix + ".part")
         tmp.write_bytes(r.content)
         tmp.replace(dest)
-        return rel
+        return True
+
+    def restore(self, rel: str, cache_dir: Path) -> bool | None:
+        """Download a cached image again from its path in the cache ("tmdb/w500/abc.jpg", as `image` returned it):
+        no API call. True: it's there (again). False: TMDB no longer has it. None: couldn't tell, try later."""
+        m = re.fullmatch(r"tmdb/((?:w\d+|h\d+|original)/[\w-]+\.\w+)", rel)
+        if not m:
+            return False
+        dest = cache_dir / rel
+        return True if dest.is_file() else self._fetch_image(m.group(1), dest)
