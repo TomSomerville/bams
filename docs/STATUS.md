@@ -518,7 +518,9 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
   Real run on a copy of the sandbox's database without its `images/`: one music scan brought back all 10 pictures
   (6 folder covers, 4 Commons photos from the network), a second found nothing to do. The TMDB side ran against the
   fake only (the sandbox has no key).
-- **Left open:** the owner's server after the update (not yet confirmed there). Downloaded subtitles
+- **Confirmed on the owner's server (2026-12-14):** updated to 0.29.2 and scanned; the pictures are back (the TMDB
+  side's first run against the real service).
+- **Left open:** Downloaded subtitles
   (`cache/subtitles/`) lost in such a move aren't re-downloaded (that would cost OpenSubtitles quota). Posters of
   titles in another library that share a picture are restored by that library's own scan.
 
