@@ -308,6 +308,40 @@ function OfflineMusicHome({ lib, onError }: { lib: Library; onError: (e: string)
   );
 }
 
+type UpdateResult = { total: number; updated: number; failed: { title: string; error: string }[] };
+
+/** Update All (Playlists tab): the app asks each playlist's server for it again (Bridge.kt `updatePlaylists`), as the
+ *  Update button on the server's playlist page does: songs added since come down, songs taken out leave the phone. */
+function UpdatePlaylists() {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<UpdateResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const run = () => {
+    setBusy(true);
+    setErr(null);
+    setRes(null);
+    app<UpdateResult>("updatePlaylists").then(setRes).catch((e) => setErr(e.message)).finally(() => setBusy(false));
+  };
+  const note = res && (res.failed.length
+    ? `${plural(res.updated, "playlist")} updated; ${res.failed.length} couldn't be:`
+    : res.updated ? `All ${plural(res.updated, "playlist")} up to date. New songs download in the background.` : null);
+  return (
+    <>
+      <button className="btn ghost" onClick={run} disabled={busy}
+        title="Get the songs added to your downloaded playlists since; songs taken out leave the phone">
+        <Icon name="refresh" /> {busy ? "Updating…" : "Update All"}
+      </button>
+      {(note || err) && (
+        <div className="update-all-note">
+          {note && <p className={`key-msg ${res?.failed.length ? "bad" : ""}`}>{note}</p>}
+          {res?.failed.map((f) => <p key={f.title} className="key-msg bad">{f.title}: {f.error}</p>)}
+          {err && <p className="key-msg bad">{err}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function MusicPage() {
   const { lib } = useLib();
   const [tab, setTab] = useState<keyof typeof TABS>("home");
@@ -337,6 +371,7 @@ export function MusicPage() {
       {songs.length > 0 && (
         <div className="actions music-all">
           <button className="btn primary" onClick={shuffleAll}><Icon name="shuffle" /> Shuffle All</button>
+          {tab === "playlist" && lib.playlists.length > 0 && <UpdatePlaylists />}
           <span className="muted">{plural(songs.length, "song")}</span>
         </div>
       )}

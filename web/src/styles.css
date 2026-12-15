@@ -941,6 +941,8 @@ button.nav-item { background: none; border: 0; font: inherit; text-align: left; 
 .accounts-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .chip.shuffle-chip { display: inline-flex; align-items: center; gap: 6px; border-color: var(--violet); }
 .music-all { align-items: center; margin: -4px 0 18px; }  /* the phone's offline Music: Shuffle All */
+.update-all-note { flex-basis: 100%; }
+.update-all-note .key-msg { margin: 0; }
 
 /* ---------- full-screen player (phones: tap the now-playing bar; components/FullPlayer.tsx) ---------- */
 .now-playing.np-tap { cursor: pointer; }

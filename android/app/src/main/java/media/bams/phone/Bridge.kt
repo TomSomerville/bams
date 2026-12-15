@@ -143,6 +143,18 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                     else done(JSONObject().put("size", piece.first).put("data", android.util.Base64.encodeToString(piece.second, android.util.Base64.NO_WRAP)))
                 }
             }
+            // Update All (Music → Playlists, 0.2.15+): every downloaded playlist asked for again, as its Update button
+            // on the server's page does. Its own thread, like updateInstall: one manifest after another can take a
+            // while and must not hold up the catalog's one worker.
+            "updatePlaylists" -> Thread {
+                try {
+                    val r = updatePlaylists()
+                    app.onMain { done(r) }
+                } catch (e: Exception) {
+                    Log.w(App.TAG, "updatePlaylists: ${e.message}")
+                    app.onMain { fail(e.message ?: "The update failed.") }
+                }
+            }.start()
             "removeDownload" -> later { app.store.remove(m.getString("key")); app.emit("downloads"); null }
             "servers" -> later { servers(m.optBoolean("check")) }
             "current" -> done(activity.lost?.let { JSONObject().put("lost", it) })
@@ -229,6 +241,42 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 .put("online", app.servers.reach(s.id, fresh = check) ?: JSONObject.NULL))
         }
         return JSONObject().put("servers", list).put("last", app.servers.last)
+    }
+
+    private val updating = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Every downloaded playlist (imported or your own) fetched again from its server: songs added since come down,
+     *  songs taken out leave the phone, the rest stay (Store.add). A server that can't be reached is tried once.
+     *  {updated, failed: [{title, error}]}. Blocking: not on the main thread. */
+    private fun updatePlaylists(): JSONObject {
+        if (!updating.compareAndSet(false, true)) throw HttpError(0, "Already updating your playlists.")
+        try {
+            val lists = app.store.allRoots().filter { it.kind == "playlist" || it.kind == "user_playlist" }
+            val bases = mutableMapOf<String, String?>()
+            var updated = 0
+            val failed = JSONArray()
+            for (r in lists) {
+                val name = app.servers.get(r.sid)?.name ?: "its server"
+                val base = bases.getOrPut(r.sid) { app.servers.reach(r.sid, fresh = true) }
+                val error = if (base == null) "Can't reach $name right now." else try {
+                    val path = if (r.kind == "playlist") "/api/playlists/${r.id}/download" else "/api/user-playlists/${r.id}/download"
+                    val m = Http.json(base + path, app.servers.get(r.sid)?.token, timeout = 60_000)
+                    app.store.add(r.sid, "${r.kind}:${r.id}", r.title, m)
+                    updated++
+                    app.emit("downloads")
+                    null
+                } catch (e: HttpError) {
+                    if (e.status == 404) "It's not on $name any more (it stays on the phone)." else e.message
+                } catch (e: Exception) {
+                    e.message ?: "Something went wrong."
+                }
+                if (error != null) failed.put(JSONObject().put("title", r.title).put("error", error))
+            }
+            if (updated > 0) app.onMain { activity.downloadsQueued() }
+            return JSONObject().put("total", lists.size).put("updated", updated).put("failed", failed)
+        } finally {
+            updating.set(false)
+        }
     }
 
     /** Which server a page means, how to sign in there, and where it is: this page's own server (the WebView's
