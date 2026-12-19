@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Diag.open(this)
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)  // chrome://inspect from the PC, debug builds only
 
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
         setContentView(root)
 
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { null } ?: "?"
+        Diag.log("create: BAMS $version, Android ${Build.VERSION.RELEASE}, ${if (savedInstanceState == null) "new" else "restored"}")
         with(web.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true                       // localStorage: the server list, tokens, playback choices
@@ -106,7 +108,7 @@ class MainActivity : Activity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 val why = if (Build.VERSION.SDK_INT >= 26 && !detail.didCrash()) "out of memory" else "crashed"
-                Log.w(TAG, "page $why, starting over")
+                Diag.log("page process gone ($why), starting over")
                 recreate()
                 return true
             }
@@ -114,6 +116,10 @@ class MainActivity : Activity() {
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 Log.d(TAG, "page: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                // the page's errors go in the app's log too, without addresses
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Diag.log("page error: ${m.message().replace(Regex("\\w+://\\S+"), "<url>").take(300)} (line ${m.lineNumber()})")
+                }
                 return true
             }
         }
@@ -133,9 +139,34 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val code = keys[event.keyCode] ?: return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_DOWN) toPage(JSONObject().put("type", "key").put("code", code).toString())
+        // every first press goes in the log with what became of it (Diag.kt): repeats of a held key don't
+        val first = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val name = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+        val code = keys[event.keyCode]
+        if (code == null) {
+            val used = super.dispatchKeyEvent(event)
+            if (first) Diag.log("key $name -> WebView (${if (used) "taken" else "not taken"}, focus ${if (web.hasFocus()) "on" else "off"} the page)")
+            return used
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val json = JSONObject().put("type", "key").put("code", code).toString()
+            val sent = SystemClock.uptimeMillis()
+            if (first) Diag.log("key $name -> page")
+            web.evaluateJavascript("window.bamsHost?window.bamsHost($json):'no page'") { answer ->
+                if (first) Diag.log("key $name: page answered $answer after ${SystemClock.uptimeMillis() - sent} ms")
+            }
+        }
         return true  // the key-up too: the page only listens for key-downs
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Diag.log("window focus ${if (hasFocus) "gained" else "lost"}")
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        Diag.log("memory: trim level $level")
     }
 
     /** Tap the page at ([x], [y]), fractions of its size. The WebView opens the keyboard on a text box only for a
@@ -156,6 +187,7 @@ class MainActivity : Activity() {
     // Home, another app in front or the TV asleep: release the player (paused at its place) and pause the page; a
     // pop-up over the app (Alexa) doesn't stop it. Back in front, the player is made again, still paused.
     override fun onStop() {
+        Diag.log("stop (background)")
         watchdog.front = false
         video.park()
         web.onPause()
@@ -164,12 +196,14 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        Diag.log("start (in front)")
         web.onResume()
         video.unpark()
         watchdog.front = true
     }
 
     override fun onDestroy() {
+        Diag.log("destroy${if (isFinishing) " (left with Back)" else ""}")
         watchdog.stop()
         video.stop()
         web.destroy()

@@ -2,7 +2,7 @@
 // fake `window.BamsAndroid` standing in for the Android app's bridge (firetv/ Bridge.kt).
 import type { FileInfo } from "../src/api";
 import { ExoEngine } from "../src/engine";
-import type { FireInfo, FirePlayerEvent } from "../src/firetv";
+import { setFireState, type FireInfo, type FirePlayerEvent } from "../src/firetv";
 import { convertHeight, plan, soundToAac } from "../src/plan";
 import { isBack } from "../src/tizen";
 import { eq, mount, ok, test } from "./harness";
@@ -69,6 +69,22 @@ test("Fire TV: Back and the media keys reach the app with the TV's key codes, fr
   ok(isBack(seen[0]), "the app reads it as Back");
   eq(seen[0].target, a, "target");
   eq(seen[1].keyCode, 10252, "play/pause's code");
+}));
+
+test("Fire TV: a key's answer tells the app's log what the page did with it, and where", () => withBridge(() => {
+  mount(`<button data-fid="a">A</button>`);
+  document.querySelector<HTMLElement>("[data-fid=a]")!.focus();
+  eq(window.bamsHost!({ type: "key", code: 10009 }), "? unused on button", "nobody took it, no state yet");
+  setFireState(() => "main/player/2");
+  const take = (e: KeyboardEvent) => e.preventDefault();
+  window.addEventListener("keydown", take);
+  try {
+    eq(window.bamsHost!({ type: "key", code: 10009 }), "main/player/2 used on button", "taken");
+  } finally {
+    window.removeEventListener("keydown", take);
+    setFireState(null);
+  }
+  eq(window.bamsHost!({ type: "player", event: { id: 0, type: "ready" } }), undefined, "player events answer nothing");
 }));
 
 test("Fire TV: OK on a button is an Enter keydown; OK on a text box opens the keyboard instead", () => withBridge((calls) => {

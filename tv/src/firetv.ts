@@ -47,7 +47,7 @@ declare global {
       /** keep the screen on (the fireplace); Fire TV apps before Music Home don't have it */
       keepAwake?(on: boolean): void;
     };
-    bamsHost?: (e: HostEvent) => void;
+    bamsHost?: (e: HostEvent) => string | void;
   }
 }
 
@@ -81,21 +81,43 @@ export function onFirePlayer(fn: ((e: FirePlayerEvent) => void) | null) {
  *  opens the on-screen keyboard instead, by having Android tap the box: the WebView opens a working keyboard only for
  *  a touch (asked for directly, Fire TV's keyboard flashed up and closed, and the box lost the focus). The keyboard's
  *  own Next/Done key reaches the page natively and sends the form. */
-function pressKey(code: number) {
+function pressKey(code: number): string {
   const el = (document.activeElement ?? document.body) as HTMLElement;
   if (code === 13 && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) {
     const r = el.getBoundingClientRect();
     window.BamsAndroid?.showKeyboard((r.left + r.width / 2) / window.innerWidth, (r.top + r.height / 2) / window.innerHeight);
-    return;
+    return `${where()} keyboard`;
   }
   const ev = new KeyboardEvent("keydown", { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "keyCode", { get: () => code });
   Object.defineProperty(ev, "which", { get: () => code });
-  el.dispatchEvent(ev);
+  try {
+    el.dispatchEvent(ev);
+  } catch (e) {
+    return `${where()} failed: ${String(e).slice(0, 120)}`;
+  }
+  return `${where()} ${ev.defaultPrevented ? "used" : "unused"} on ${el.tagName.toLowerCase()}`;
 }
 
-// only the Android side (and the tests) call it; harmless elsewhere
+let state: (() => string) | null = null;
+
+/** What the app is showing, in a word or two ("main/player/2"), for the Android app's log (Diag.kt): it goes back
+ *  with every key's answer. Never a title, a name or an address. */
+export function setFireState(fn: (() => string) | null) {
+  state = fn;
+}
+
+function where(): string {
+  try {
+    return state?.() ?? "?";
+  } catch {
+    return "?";
+  }
+}
+
+// only the Android side (and the tests) call it; harmless elsewhere. A key's answer says what the page did with it
+// (the Android app logs it: a key the page never answers, or answers "unused", is how a stuck remote is told apart).
 window.bamsHost = (e) => {
-  if (e.type === "key") pressKey(e.code);
-  else if (e.type === "player") playerListener?.(e.event);
+  if (e.type === "key") return pressKey(e.code);
+  if (e.type === "player") playerListener?.(e.event);
 };

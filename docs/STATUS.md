@@ -371,7 +371,8 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   8 s (`stalled` event) or one whose sound output can't be opened (`ERROR_CODE_AUDIO_TRACK_*`) with Dolby/DTS sound
   as-is retries once with the sound converted to AAC (copy-HLS, `plan.soundToAac`), then falls back as usual.
 - A frozen app restarts itself (0.19.2, `Watchdog.kt`): 20 s without the main thread or 30 s without the page's
-  script; what froze shows under Settings → About.
+  script; what froze shows under Settings → About. The app keeps its own log on the device (0.19.3, `Diag.kt`: keys
+  and the page's answers, lifecycle, player, watchdog), read over adb.
 - Build: `cd tv && npm run build && npm run firetv` (Gradle 8.11.1, JDK 17, Android SDK 35); `--install --device <ip>`
   over adb; `--release` signs with the release key and copies `dist/BAMS-FireTV-<v>.apk`. Tests in
   `tv/test/firetv.test.ts` (fake bridge).
@@ -498,6 +499,24 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-19: Fire TV: the app keeps its own log (Fire TV 0.19.3, not released)
+- **What / why:** owner, on the freeze below: no button works then, so nothing that needs a key (Settings → About)
+  can tell what happened; "make it log on its own". New `Diag.kt`: a log file in the app's external files folder
+  (`bams-tv.log` + `.1`, 256 KB each, readable over adb in release builds; `firetv/README.md` "The app's log"):
+  create/start/stop/destroy, window focus, memory trims, the page process dying, every first key press with what
+  became of it (arrows: whether the WebView took them; Back/OK/media keys: the page's answer and how long it took),
+  the player's load/ready/park/back/stall/error/stop, the page's console errors (addresses removed), and the watchdog's
+  silent rounds and restarts. `window.bamsHost` now answers a key with "<phase>/<screen>/<depth> used|unused on <tag>"
+  (`firetv.ts` `setFireState`, set in `App.tsx`). No titles, file names or addresses go in it.
+- **Files:** `firetv/app/src/main/java/media/bams/firetv/{Diag,MainActivity,Video,Watchdog}.kt`, `firetv/README.md`,
+  `tv/src/{firetv.ts,App.tsx}`, `tv/test/firetv.test.ts`, `tv/package.json` (0.19.3).
+- **Verified:** TV tests 56/56 (1 new: a key's answer), `tsc`. Release build installed on the owner's Fire TV; after
+  opening it, three keys sent over adb and Home, the log read back over adb with every one of those lines (the media
+  key answered "main/home/1 unused on button" in 5 ms).
+- **Left open:** the freeze's cause (0.19.2 ran about half an hour on the device without the watchdog firing). The
+  player's and watchdog's lines weren't seen on the device. Not on a GitHub release; no Samsung build (its page only
+  gained the unused key answer).
 
 ### 2026-12-19: Fire TV: a frozen app restarts itself and says what froze (TV apps 0.19.2, on the v0.29.2 release)
 - **What / why:** owner: sometimes the Fire TV app comes back showing the last episode with its controls and no key

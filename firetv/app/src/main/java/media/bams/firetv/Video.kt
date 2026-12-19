@@ -70,10 +70,12 @@ class Video(private val context: Context, private val view: PlayerView, private 
                     send(event("buffering").put("on", false))
                     if (!readySent) {
                         readySent = true
+                        Diag.log("player: ready")
                         send(event("ready"))
                     }
                 }
                 Player.STATE_ENDED -> {
+                    Diag.log("player: ended")
                     report()
                     send(event("ended"))
                 }
@@ -93,6 +95,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Diag.log("player: error ${error.errorCodeName}")
             send(event("error").put("message", "${error.errorCodeName}: ${error.message ?: ""}".trimEnd(' ', ':')))
         }
     }
@@ -103,6 +106,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
     /** Play [url] from [startMs]. [hls]: a BAMS HLS session playlist (its ticket URL doesn't end in .m3u8). */
     fun load(url: String, startMs: Long, hls: Boolean, id: Int) {
         stop()
+        Diag.log("player: load #$id at ${startMs / 1000} s${if (hls) ", HLS" else ""}")
         loadId = id
         stream = Stream(url, hls)
         readySent = false
@@ -154,6 +158,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
         send(event("time").put("t", at / 1000.0).put("d", duration(p)).put("paused", true))
         release()
         parked = at
+        Diag.log("player: parked at ${at / 1000} s")
     }
 
     /** Back in front: the player again, paused where it was (the page's Play goes on). */
@@ -162,6 +167,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
         val s = stream ?: return
         parked = null
         pendingAudio = audioPick
+        Diag.log("player: back, paused at ${at / 1000} s")
         open(s.url, at, s.hls, false)
     }
 
@@ -194,6 +200,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
             movedAt = now
         } else if (!stallSent && now - movedAt > STALL_MS) {
             stallSent = true
+            Diag.log("player: stalled at ${pos / 1000} s")
             send(event("stalled").put("t", pos / 1000.0))
         }
     }
@@ -212,6 +219,7 @@ class Video(private val context: Context, private val view: PlayerView, private 
     }
 
     fun stop() {
+        if (player != null || parked != null) Diag.log("player: stop")
         release()
         stream = null
         parked = null

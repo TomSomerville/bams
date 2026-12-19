@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { addExtra, api, checkExtras, extras, getServer, getToken, hello, nextAccount, otherAccounts, stashAccount, switchAccount, refreshTicket, renewTickets, savedUser, setSession, SIGNED_OUT, withFreshTicket, type Extra, type User } from "./api";
 import type { ServerLibrary } from "../../web/src/api";
+import { setFireState } from "./firetv";
 import { okDown, okUp } from "./hold";
 import { keyHandler } from "./keys";
 import { currentFid, move, settleFocus, type Dir } from "./nav";
@@ -249,6 +250,12 @@ export default function App() {
       window.removeEventListener(SEARCH, search);
     };
   }, [nav, phase, adding]);
+
+  // Fire TV: what's showing, for the Android app's log (firetv.ts setFireState): the phase, the screen, how deep
+  useEffect(() => {
+    setFireState(() => `${fatal ? "fatal" : adding ? "adding" : phase}/${stack[stack.length - 1].route.name}/${stack.length}`);
+    return () => setFireState(null);
+  }, [phase, stack, fatal, adding]);
 
   // the remote: the screen's own handler first (the player), then Back and the arrows
   useEffect(() => {

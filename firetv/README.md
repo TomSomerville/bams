@@ -66,6 +66,13 @@ a code to enter at `http://<server>:8484/link` (or sign in with name and passwor
 **Debugging:** debug builds let Chrome on the PC inspect the page: `chrome://inspect` → the Fire TV under Remote
 Target (with adb connected). `adb logcat -s BAMS` shows the page's console and the app's own messages.
 
+**The app's log** (0.19.3, `Diag.kt`): release builds too keep a log on the device, for looking into a freeze
+afterwards: starts and stops, every remote key and what the page answered (the screen it was on, whether it used the
+key, how long it took), the player's starts and errors, the page's errors, and the watchdog (`Watchdog.kt`: it
+restarts an app whose main thread or page stopped answering). No titles, file names or addresses. Read it with
+`adb shell cat /sdcard/Android/data/media.bams.firetv/files/bams-tv.log` (`bams-tv.log.1` is the one before; 256 KB
+each).
+
 ## Release builds
 
 Android only installs an update signed with the same key as the copy already installed. Debug builds are signed with

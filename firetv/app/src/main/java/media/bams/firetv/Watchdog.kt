@@ -52,12 +52,16 @@ class Watchdog(context: Context, private val askPage: (answered: () -> Unit) -> 
                 break
             }
             if (!running) break
+            val wasSilent = mainMisses > 0 || pageMisses > 0
             mainMisses = if (beats == b) mainMisses + 1 else 0
             pageMisses = when {
                 !front || answered != a -> 0
                 asked != q -> pageMisses + 1  // asked this round, and still nothing from the page
                 else -> pageMisses            // not asked (the main thread is the one that's stuck)
             }
+            if (mainMisses > 0) Diag.log("watchdog: the app's main thread hasn't answered for ${mainMisses * STEP / 1000} s")
+            if (pageMisses > 0) Diag.log("watchdog: the page hasn't answered for ${pageMisses * STEP / 1000} s")
+            if (wasSilent && mainMisses == 0 && pageMisses == 0) Diag.log("watchdog: answering again")
             if (mainMisses >= MAIN_MISSES) stuck("app", Looper.getMainLooper().thread.stackTrace)
             else if (pageMisses >= PAGE_MISSES) stuck("page", null)
         }
@@ -73,9 +77,10 @@ class Watchdog(context: Context, private val askPage: (answered: () -> Unit) -> 
 
     private fun stuck(what: String, stack: Array<StackTraceElement>?) {
         val where = stack?.take(STACK_LINES)?.joinToString("\n") { it.toString() } ?: ""
-        Log.e(TAG, "the $what stopped answering, starting over\n$where")
         val now = System.currentTimeMillis()
         val again = now - prefs.getLong("at", 0) < AGAIN_MS
+        val then = if (!front) "killed (in the background)" else if (again) "killed (it restarted moments ago)" else "starting over"
+        Diag.now("watchdog: the $what stopped answering, $then${if (where.isEmpty()) "" else "\n$where"}")
         prefs.edit().putLong("at", now).putString("what", what).putString("where", where).commit()
         if (front && !again) {
             try {
