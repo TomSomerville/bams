@@ -499,7 +499,7 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Left open:** follow-ups, known gaps, or "none".
 ```
 
-### 2026-12-19: Fire TV: a frozen app restarts itself and says what froze (Fire TV 0.19.2, not released)
+### 2026-12-19: Fire TV: a frozen app restarts itself and says what froze (TV apps 0.19.2, on the v0.29.2 release)
 - **What / why:** owner: sometimes the Fire TV app comes back showing the last episode with its controls and no key
   does anything, Back included; Home works, reopening shows the same, only unplugging the device helps. Every key goes
   main thread → the page's script, and Back has no state in the player where it's ignored, so one of the two had
@@ -516,8 +516,9 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
   main thread frozen → logged with its stack after 20 s, killed, back in front in a new process; page script in an
   endless loop → the same after 30 s, with a new page process.
 - **Left open:** the cause. The About line wasn't looked at on the device; not tried during playback or after a long
-  standby. If the device's sound system is what jams, a restarted app may freeze again at the next video. APK built
-  (`dist/BAMS-FireTV-0.19.2.apk`) but on no GitHub release; the Samsung app has no 0.19.2 build (nothing changed for it).
+  standby. If the device's sound system is what jams, a restarted app may freeze again at the next video. Both TV
+  apps' 0.19.2 builds are on the v0.29.2 release (with checksums); the Samsung `.wgt` carries nothing new but the
+  version and wasn't installed on the owner's TV.
 
 ### 2026-12-14: Scans get missing pictures again (release 0.29.2)
 - **What / why:** owner: after moving their server to another machine with only `bams.db` and `security.db`, most
