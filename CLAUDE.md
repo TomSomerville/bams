@@ -404,6 +404,9 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
 - **Theatre mode's Back history trap adds entries only during a key press or click** (`pckeys.ts`, `TRAP_DEPTH`):
   Chrome's back button skips history entries a page added without one, so entries pushed at load or inside `popstate`
   let Back jump past BAMS. Never push them anywhere else.
+- **The Fire TV app kills itself when its main thread doesn't answer for 20 s or its page for 30 s** (`Watchdog.kt`):
+  never block the main thread or the page's script that long (no waiting on the network or a player there). To try it,
+  build a copy under another app id with a freeze hook; a debug build won't install over the owner's release one.
 - **Media tickets die with a server restart** (the key lives in the process): the TV page renews them when a picture or
   the player fails, or the page comes back from a sleep (`api.renewTickets`, `withFreshTicket`). Keep that for any new
   media the page loads.

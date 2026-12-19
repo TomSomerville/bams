@@ -37,6 +37,7 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var video: Video
+    private lateinit var watchdog: Watchdog
 
     /** Android key -> the TV app's key code (tv/src/tizen.ts KEY) */
     private val keys = mapOf(
@@ -118,9 +119,12 @@ class MainActivity : Activity() {
         }
 
         video = Video(this, playerView, "BAMS-FireTV/$version") { event -> toPage("{type:\"player\",event:$event}") }
-        web.addJavascriptInterface(Bridge(this, video), "BamsAndroid")
+        // the page answers only while its script runs (Watchdog.kt)
+        watchdog = Watchdog(this) { answered -> web.evaluateJavascript("1") { answered() } }
+        web.addJavascriptInterface(Bridge(this, video, watchdog), "BamsAndroid")
         web.loadUrl("${PAGE_DIR}index.html")
         web.requestFocus()
+        watchdog.start()
     }
 
     /** Hand the page an event (firetv.ts `bamsHost`). */
@@ -152,6 +156,7 @@ class MainActivity : Activity() {
     // Home, another app in front or the TV asleep: release the player (paused at its place) and pause the page; a
     // pop-up over the app (Alexa) doesn't stop it. Back in front, the player is made again, still paused.
     override fun onStop() {
+        watchdog.front = false
         video.park()
         web.onPause()
         super.onStop()
@@ -161,9 +166,11 @@ class MainActivity : Activity() {
         super.onStart()
         web.onResume()
         video.unpark()
+        watchdog.front = true
     }
 
     override fun onDestroy() {
+        watchdog.stop()
         video.stop()
         web.destroy()
         super.onDestroy()

@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * `window.BamsAndroid` in the page (firetv.ts). WebView calls these on its own thread; anything touching the player
  * or the views is handed to the main thread.
  */
-class Bridge(private val activity: MainActivity, private val video: Video) {
+class Bridge(private val activity: MainActivity, private val video: Video, private val watchdog: Watchdog) {
     private val main = Handler(Looper.getMainLooper())
 
     // the decoders don't change while the app runs, and reading them takes a moment: once, when first asked
@@ -27,6 +27,7 @@ class Bridge(private val activity: MainActivity, private val video: Video) {
             .put("version", appVersion())
             .put("ip", localIp() ?: JSONObject.NULL)
             .put("caps", Caps.json(activity))
+            .put("restarted", watchdog.last() ?: JSONObject.NULL)
             .toString()
     }
 

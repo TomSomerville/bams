@@ -370,6 +370,8 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   place on return (`Video.park`/`unpark`), so it never holds the device's Dolby output. A player stuck at one place for
   8 s (`stalled` event) or one whose sound output can't be opened (`ERROR_CODE_AUDIO_TRACK_*`) with Dolby/DTS sound
   as-is retries once with the sound converted to AAC (copy-HLS, `plan.soundToAac`), then falls back as usual.
+- A frozen app restarts itself (0.19.2, `Watchdog.kt`): 20 s without the main thread or 30 s without the page's
+  script; what froze shows under Settings → About.
 - Build: `cd tv && npm run build && npm run firetv` (Gradle 8.11.1, JDK 17, Android SDK 35); `--install --device <ip>`
   over adb; `--release` signs with the release key and copies `dist/BAMS-FireTV-<v>.apk`. Tests in
   `tv/test/firetv.test.ts` (fake bridge).
@@ -496,6 +498,26 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-19: Fire TV: a frozen app restarts itself and says what froze (Fire TV 0.19.2, not released)
+- **What / why:** owner: sometimes the Fire TV app comes back showing the last episode with its controls and no key
+  does anything, Back included; Home works, reopening shows the same, only unplugging the device helps. Every key goes
+  main thread → the page's script, and Back has no state in the player where it's ignored, so one of the two had
+  stopped; **which one and why is not known** (the app wasn't frozen when its device was looked at; the device was
+  very short of memory). So: a recovery, not a cure. New `Watchdog.kt`: its own thread asks the main thread to answer
+  every 5 s, and the main thread asks the page (`evaluateJavascript`) while the app is in front; 4 rounds without the
+  main thread (20 s) or 6 without the page (30 s) kill the process and, when in front, start the app again (not twice
+  within 2 minutes). When, which part and the main thread's stack are kept (`SharedPreferences`) and shown under
+  Settings → About on the Fire TV (`FireInfo.restarted`), to find the cause next time.
+- **Files:** `firetv/app/src/main/java/media/bams/firetv/{Watchdog,MainActivity,Bridge}.kt`, `tv/src/firetv.ts`,
+  `tv/src/screens/Settings.tsx`, `tv/package.json` (0.19.2).
+- **Verified:** TV tests 55/55, `tsc`. Release build installed on the owner's Fire TV (Fire OS 7): ran 75 s in front
+  untouched. A throwaway copy under another app id with a freeze-on-request hook (not committed), on the same device:
+  main thread frozen → logged with its stack after 20 s, killed, back in front in a new process; page script in an
+  endless loop → the same after 30 s, with a new page process.
+- **Left open:** the cause. The About line wasn't looked at on the device; not tried during playback or after a long
+  standby. If the device's sound system is what jams, a restarted app may freeze again at the next video. APK built
+  (`dist/BAMS-FireTV-0.19.2.apk`) but on no GitHub release; the Samsung app has no 0.19.2 build (nothing changed for it).
 
 ### 2026-12-14: Scans get missing pictures again (release 0.29.2)
 - **What / why:** owner: after moving their server to another machine with only `bams.db` and `security.db`, most

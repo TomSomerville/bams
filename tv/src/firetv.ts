@@ -13,7 +13,10 @@ export type FireCaps = {
   dvProfile5: boolean;
 };
 
-export type FireInfo = { model: string; name: string; version: string; ip: string | null; caps: FireCaps };
+export type FireInfo = { model: string; name: string; version: string; ip: string | null; caps: FireCaps;
+  /** the last time the app found itself stuck and started over (Watchdog.kt): when (ms), which part ("app" = its main
+   *  thread, "page" = this page's script) and, for the app, where it was stuck. Apps before 0.19.2 don't say. */
+  restarted?: { at: number; what: string; where: string } | null };
 
 /** A player event from Video.kt, for the load with this `id`. Times in seconds. */
 export type FirePlayerEvent = { id: number } & (

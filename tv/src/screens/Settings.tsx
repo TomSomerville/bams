@@ -3,6 +3,7 @@ import { api, getServer, hello, removeExtra, updateExtra } from "../api";
 import { useFocusOnReady, useNav } from "../App";
 import { prefs, setPref } from "../prefs";
 import { appVersion, deviceName, isBack } from "../tizen";
+import { fireInfo } from "../firetv";
 import { hasAvplay, hasExo } from "../engine";
 import { setKeyHandler } from "../keys";
 import { focus } from "../nav";
@@ -20,6 +21,7 @@ export default function Settings() {
   const [name, setName] = useState<string | null>(null);  // what its admin calls it (Settings on the web)
   const [, redraw] = useState(0);
   const [testing, setTesting] = useState(false);
+  const restarted = fireInfo()?.restarted;  // Fire TV: the app found itself stuck and started over (Watchdog.kt)
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     api.get<{ version: string }>("/api/status").then(setServerInfo).catch(() => undefined);
@@ -143,6 +145,13 @@ export default function Settings() {
       <section className="panel">
         <h2>About</h2>
         <p>{deviceName()} · {theatre() ? "BAMS theatre mode" : `BAMS TV ${appVersion()}`} · player: {hasAvplay() ? "Samsung AVPlay" : hasExo() ? "ExoPlayer" : "HTML video"}</p>
+        {restarted && (
+          <p className="muted small restarted">
+            BAMS stopped answering and started itself again on {new Date(restarted.at).toLocaleString()}
+            {" "}({restarted.what === "page" ? "the page's script was stuck" : "the app's main thread was stuck"}).
+            {restarted.where && <><br />Stuck in: {restarted.where.split("\n").slice(0, 6).join(" ← ")}</>}
+          </p>
+        )}
       </section>
 
       {testing && <RemoteTest onClose={() => { setTesting(false); setTimeout(() => focus(document.querySelector<HTMLElement>('[data-fid="remote"]'))); }} />}
