@@ -34,6 +34,7 @@ connection.
 | `Servers.kt` | servers known by their `/api/hello` `id`, each with every address it was reached at (home LAN and away); tries them in turn |
 | `Store.kt` | the catalog (`downloads.json`): *roots* (what was asked for, with the server's manifest) and *files* (each original once, deleted when no root needs it) |
 | `DownloadService.kt` | foreground service: one file at a time, resumes with HTTP Range, Wi-Fi only (setting, on by default), pictures and subtitles too |
+| `PlayerControls.kt` | the video player's controls, like the web player's: sleep mode, skip, menus for subtitles, sound and speed |
 | `Local.kt` | Local Files: the picked folders (read-only access), the scan (`local.json`: ids that survive a move), tags, and small pictures (a video's frame, a song's cover) in the app's storage; what a file *is* comes from its name in `web/src/phone/localNames.ts` + `local.ts` (`npm test` in `web/`) |
 | `Volumes.kt` | where downloads can go: the app's folder on the phone's storage or an SD card (no permission needed; Android deletes them with the app) |
 

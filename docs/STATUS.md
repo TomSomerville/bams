@@ -396,7 +396,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - Everywhere (TVs too): media tickets are renewed when a picture or the player fails or the page comes back from a
   sleep (tickets die with a server restart).
 
-### Android phone app (`android/`, 0.2.16, on release 0.29.2)
+### Android phone app (`android/`, 0.2.17, on release 0.29.2)
 - Android 8+ (tested: Android 16 emulator, owner's Galaxy A17 5G). Online: the server's web UI in a WebView with
   Download buttons (movie, episode, season, show, song, album, artist, playlist), a Downloads menu item and Settings →
   This phone (phone storage / SD card, Wi-Fi only, space used, servers and addresses). Offline: its own pages (`web/src/phone/`,
@@ -409,6 +409,8 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - Local Files (0.2.16): the folder icon in the offline pages, between Music and Servers. The phone's own TV, movie and
   music folders (any number, phone or SD card), no server needed: Continue Watching, shows by season with the next
   episode, movies that resume, music in the app's player.
+- The app's video player (Downloads and Local Files) has the web player's controls (0.2.17): sleep mode, skip 10/30 s,
+  next/previous, mute, time left and end time, subtitles, sound, speed, "Resumed from… Start over".
 
 ### iPad app (`ios/`, 0.3.1, release 0.28.0)
 - iPadOS 15+ (tested: the owner's iPad Air 2 on 15.8.8, installed with TrollStore). Online: the server's web UI in a
@@ -503,6 +505,20 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-22: BAMS controls and sleep mode in the app's video player (Android 0.2.17, on the v0.29.2 release)
+- **What / why:** owner: "add the normal bams controls to the local media file player? I at least want the sleep mode
+  button". The app's player used ExoPlayer's stock controls; Downloads use the same player, so they changed too.
+- **How:** `PlayerControls.kt`, drawn over the picture (the web player's icons, colours and numbers). Sleep mode lives in
+  `PlayerActivity`: this episode and up to 2 more; `pauseAtEndOfMediaItems` stops it with episodes left, the message
+  offers Next episode, and the screen may turn off. Subtitle and sound language are remembered on the phone.
+- **Not like the web player:** the next-episode card counts to the episode's real end (the web goes on after 10 s of
+  credits); no Quality (original files), subtitle timing or OpenSubtitles.
+- **Files:** new `android/…/PlayerControls.kt`; `PlayerActivity.kt`, `web/src/phone/pages.tsx` (`kind` in the queue).
+- **Verified:** Android 16 emulator, generated episodes started straight in the player: sleep mode by hand, at the last
+  episode and with one left, going on by itself, menus, subtitles above the bar, resume, pause, a movie, the floating
+  window, a broken file. The owner approved the release.
+- **Left open:** in 0.2.17 no video was opened from the Local Files or Downloads pages by us, and nothing on a real phone.
 
 ### 2026-12-22: Local Files: the phone's own videos and music (Android 0.2.16, on the v0.29.2 release)
 - **What / why:** owner: offline, a folder icon between Music and Servers opening "Local Files": pick TV, movie and

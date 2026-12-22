@@ -514,4 +514,8 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
 - **Local Files is the server id `local`** (`Local.SID`, `phone/local.ts` `LOCAL`): code that goes over servers or sends
   progress must not expect it to have an address. Its files are `content://` addresses read through Android's folder
   permission, not paths, and read-only. File ids in `local.json` are never reused: progress is stored by them.
+- **The Android app has two video players:** the web page's (`pages/Player.tsx`, online) and its own (`PlayerControls.kt`
+  + `PlayerActivity.kt`, Downloads and Local Files). A change to the controls or sleep mode in one belongs in the other.
+- **The Android emulator on the Linux PC:** start it by its full path (`$ANDROID_HOME/emulator/emulator`, not on the PATH
+  after `env.sh`) with `-no-snapshot`, and wait for `sys.boot_completed` before installing.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

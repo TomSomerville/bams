@@ -213,7 +213,8 @@ bams/
 │       ├── Servers.kt         servers by `/api/hello` id, each with every address (home/away), reach() tries them; cookie sign-in shared between addresses
 │       ├── Store.kt           downloads catalog: roots (what was asked for + manifest) and files (each once, ref-counted), status, library() (roots with a manifest `stamp`, not the manifests); location / Wi-Fi only settings; targets() (many files' paths, storages asked once); summary() (what the app needs of a manifest, streamed with JsonReader), manifestPiece() (the pages fetch manifests in pieces); add() again = Update (drops files no longer listed)
 │       ├── DownloadService.kt foreground service: one file at a time, HTTP Range resume, Wi-Fi only wait, pictures + subtitles, notification
-│       ├── PlayerActivity.kt  offline video (ExoPlayer + PlayerView, downloaded WebVTT subtitles, resume, next episode, picture-in-picture)
+│       ├── PlayerActivity.kt  offline video (ExoPlayer + PlayerView, downloaded WebVTT subtitles, resume, next episode, picture-in-picture, sleep mode)
+│       ├── PlayerControls.kt  its controls, like the web player's (0.2.17): bars, timeline, menus (subtitles, sound, speed), notes, up next, messages; icons copied from web Icon.tsx
 │       ├── MusicService.kt · Music.kt  the app's one music player (Media3 session: screen off, lock screen): downloaded tracks (`play`) and music streamed from a server's page (`stream`); the pages' controller for it
 │       ├── Streams.kt         streamed tracks by queue key; Streams.Player (ForwardingPlayer): converted tracks seek by starting over (`?t=`), report time/length, not "live"; fallback to the conversion; SEEK session command; shuffle plays the current song first (shuffleFromCurrent)
 │       ├── Progress.kt        where you stopped offline, sent to the server when reached
@@ -895,6 +896,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | Android app: what's downloaded / how | server `_manifest`, `item_download`, `download_file` in `app.py`; app `Store.kt`, `DownloadService.kt`, `Bridge.kt`; web `components/Download.tsx`, `android.ts` |
 | Android app: streamed music (lock screen) | web `music.tsx` `AppMusicProvider` (gate `android.appPlaysMusic`); app `Music.stream`, `Streams.kt`, bridge `musicStream` |
 | Android app: offline pages, offline playback | `web/src/phone/` (rebuild `npm run build:app`, then the APK); `PlayerActivity.kt`, `MusicService.kt`, `Music.kt` |
+| Android app: offline video controls, sleep mode | `PlayerControls.kt` (look, menus, `SKIP_*`, `CREDITS`), `PlayerActivity.kt` (queue, `sleep`, `SLEEP_MORE`); the web's twin is `pages/Player.tsx` |
 | Android app: Local Files | names → show/movie: `web/src/phone/localNames.ts` (+ `web/test/localNames.test.mjs`, `cd web && npm test`); library, next episode: `local.ts`; page: `LocalPage.tsx`; folders, scan, tags, file types: `Local.kt`; playing: `Bridge.kt` `playVideo`/`musicPlay` with sid `local`, `PlayerActivity.kt` / `Music.kt` `uri` items |
 | Build / install the Android phone app | `android/README.md` (source the Android `env.sh`, `./gradlew assembleDebug`) |
 | Gapless timing / music player behaviour | `web/src/music.tsx` (`PRELOAD_BEFORE`, `ARM_BEFORE`, `advance`, `tick`) |

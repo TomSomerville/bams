@@ -398,7 +398,7 @@ export function MusicPage() {
 export function playVideos(list: Item[], index: number, setErr: (e: string) => void) {
   app("playVideo", {
     queue: list.map((v) => ({
-      sid: v.sid, id: v.id, title: v.kind === "episode" ? v.ancestors.find((a) => a.kind === "show")?.title ?? v.title : v.title,
+      sid: v.sid, id: v.id, kind: v.kind, title: v.kind === "episode" ? v.ancestors.find((a) => a.kind === "show")?.title ?? v.title : v.title,
       sub: v.kind === "episode" ? `${sxe(v.season_number ?? 0, v.episode_number)} ${v.title}` : v.year ? String(v.year) : null,
       position: v.progress?.watched ? 0 : v.progress?.position ?? 0, duration: v.progress?.duration ?? null,
     })),
