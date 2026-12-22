@@ -7,13 +7,21 @@ import Icon from "../components/Icon";
 import { fmtClock } from "../format";
 import { qualityLine } from "../quality";
 import { build, ik, type Library, type Manifest, type Raw, type Track } from "./lib";
+import { buildLocal, LOCAL, LOCAL_CHANGED, localApi, type LocalLibrary } from "./local";
+import LocalPage from "./LocalPage";
 import { DownloadsPage, MoviesPage, MusicPage, PlaylistPage, ServersPage, ShowsPage, StartPage, TitlePage } from "./pages";
 
 // The Android app's own pages: what's on the phone (playable with no connection), and the app's server list.
 // Styled with the web UI's own stylesheet and parts, so they look like the rest of BAMS.
 
-const LibCtx = createContext<{ lib: Library | null; reload: () => void }>({ lib: null, reload: () => {} });
+/** `lib`: the downloads · `local`: Local Files, the person's own folders (local.ts) */
+const LibCtx = createContext<{ lib: Library | null; local: LocalLibrary | null; reload: () => void }>({ lib: null, local: null, reload: () => {} });
 export const useLib = () => useContext(LibCtx);
+/** The library a page's or a song's server id is from. */
+export function useSource(sid: string): Library | null {
+  const { lib, local } = useLib();
+  return sid === LOCAL ? local : lib;
+}
 
 export type MusicState = {
   ready: boolean; playing?: boolean; index?: number; position?: number; duration?: number | null;
@@ -79,15 +87,15 @@ function Banner() {
 /** The play queue in the order it plays, from the app's player: tap a song to play it, × takes it out. */
 function OfflineQueue() {
   const m = useMusicState();
-  const { lib } = useLib();
-  if (!m.queue || !lib) return null;
+  const { lib, local } = useLib();
+  if (!m.queue) return null;
   const order = m.order?.length === m.queue.length ? m.order : m.queue.map((_, i) => i);
   return (
     <div className="np-queue-rows">
       <ol>
         {order.map((i) => {
           const [sid, id] = (m.queue![i] ?? "").split("|");
-          const t = lib.tracks.get(ik(sid, Number(id)));
+          const t = (sid === LOCAL ? local : lib)?.tracks.get(ik(sid, Number(id)));
           return (
             <li key={i}>
               <button className={`np-q-row ${i === m.index ? "on" : ""}`} onClick={() => musicCmd("jump", i)}>
@@ -109,10 +117,10 @@ function OfflineQueue() {
 
 function NowPlaying() {
   const m = useMusicState();
-  const { lib } = useLib();
   const full = useFullPlayer();
   const narrow = useNarrow();
   const [sid, id] = (m.queue?.[m.index ?? -1] ?? "").split("|");
+  const lib = useSource(sid);
   const t = m.ready && lib ? lib.tracks.get(ik(sid, Number(id))) : undefined;
   useAppPlayerRequest(!!t, full.show);
   if (!t || !m.queue || m.index === undefined) return null;
@@ -204,6 +212,7 @@ function Shell({ children }: { children: ReactNode }) {
           <NavLink to="/movies" className="nav-item"><Icon name="film" /> <span>Movies</span></NavLink>
           <NavLink to="/shows" className="nav-item"><Icon name="tv" /> <span>TV Shows</span></NavLink>
           <NavLink to="/music" className="nav-item"><Icon name="music" /> <span>Music</span></NavLink>
+          <NavLink to="/local" className="nav-item" aria-label="Local Files"><Icon name="folder" /> <span>Local Files</span></NavLink>
         </div>
         <div className="nav-group bottom">
           <NavLink to="/servers" className="nav-item"><Icon name="server" /> <span>Servers</span></NavLink>
@@ -290,6 +299,7 @@ export default function App() {
 
 function AndroidApp() {
   const [lib, setLib] = useState<Library | null>(null);
+  const [local, setLocal] = useState<LocalLibrary | null>(null);
   const [music, setMusic] = useState<MusicState>({ ready: false });
   const loading = useRef<Promise<void> | null>(null);
   const again = useRef(false);
@@ -305,10 +315,22 @@ function AndroidApp() {
     reload();
     app<MusicState>("musicState").then(setMusic).catch(() => {});
     const onMusic = (e: Event) => setMusic((e as CustomEvent<MusicState>).detail);
+    // read again on every change; only the newest answer counts
+    let asked = 0;
+    const readLocal = () => {
+      const n = ++asked;
+      localApi.library().then((r) => { if (n === asked) setLocal(buildLocal(r)); }).catch((e) => console.warn("local files:", e));
+    };
+    readLocal();
+    window.addEventListener(LOCAL_CHANGED, readLocal);
+    window.addEventListener("bams:progress", readLocal);
     window.addEventListener(DOWNLOADS_CHANGED, reload);
     window.addEventListener("bams:progress", reload);
     window.addEventListener("bams:music", onMusic);
     return () => {
+      asked = -1;
+      window.removeEventListener(LOCAL_CHANGED, readLocal);
+      window.removeEventListener("bams:progress", readLocal);
       window.removeEventListener(DOWNLOADS_CHANGED, reload);
       window.removeEventListener("bams:progress", reload);
       window.removeEventListener("bams:music", onMusic);
@@ -316,7 +338,7 @@ function AndroidApp() {
   }, [reload]);
 
   return (
-    <LibCtx.Provider value={{ lib, reload }}>
+    <LibCtx.Provider value={{ lib, local, reload }}>
       <MusicCtx.Provider value={music}>
         <Routes>
           <Route path="/start" element={<StartPage />} />
@@ -328,6 +350,7 @@ function AndroidApp() {
                 <Route path="/music" element={<MusicPage />} />
                 <Route path="/t/:sid/:id" element={<TitlePage />} />
                 <Route path="/p/:sid/:ref" element={<PlaylistPage />} />
+                <Route path="/local" element={<LocalPage />} />
                 <Route path="/servers" element={<ServersPage />} />
                 <Route path="*" element={<DownloadsPage />} />
               </Routes>

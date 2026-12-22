@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -33,6 +34,15 @@ class Music(private val context: Context, private val changed: () -> Unit) {
             if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) lists = null
             changed()
         }
+
+        // Local Files can hold anything: a song that can't be played doesn't end the queue
+        override fun onPlayerError(error: PlaybackException) {
+            val c = controller ?: return
+            if (c.currentMediaItem?.mediaId?.startsWith("${Local.SID}|") != true || !c.hasNextMediaItem()) return
+            c.seekToNextMediaItem()
+            c.prepare()
+            c.play()
+        }
     }
     private val ticker = object : Runnable {
         override fun run() {
@@ -59,14 +69,16 @@ class Music(private val context: Context, private val changed: () -> Unit) {
 
     private fun num(t: JSONObject, k: String): Double? = if (t.isNull(k)) null else t.getDouble(k)
 
-    /** Downloaded tracks, [tracks]: each {sid, id, path, title, artist, album, art (a local file that exists, or
-     *  null), start, end}; seconds. */
+    /** Tracks on the phone, [tracks]: each {sid, id, path (or uri: Local Files), title, artist, album, art (a local
+     *  file that exists, or null; or artUri), start, end}; seconds. */
     fun play(tracks: JSONArray, index: Int, shuffle: Boolean) {
         val c = controller ?: return
         val items = (0 until tracks.length()).map { i ->
             val t = tracks.getJSONObject(i)
-            val art = t.str("art")?.let { Uri.fromFile(File(it)) }  // the bridge only passes covers that are there
-            Streams.build("${t.getString("sid")}|${t.getInt("id")}", Uri.fromFile(File(t.getString("path"))), meta(t, art),
+            // the bridge only passes covers that are there
+            val art = t.str("artUri")?.let { Uri.parse(it) } ?: t.str("art")?.let { Uri.fromFile(File(it)) }
+            val at = t.str("uri")?.let { Uri.parse(it) } ?: Uri.fromFile(File(t.getString("path")))
+            Streams.build("${t.getString("sid")}|${t.getInt("id")}", at, meta(t, art),
                 num(t, "start"), num(t, "end"))
         }
         Streams.all.clear()

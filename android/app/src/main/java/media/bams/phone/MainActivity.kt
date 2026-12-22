@@ -3,6 +3,7 @@ package media.bams.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
@@ -302,6 +303,27 @@ class MainActivity : Activity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** Android's folder picker, for Local Files' kind number [kind] (Local.KINDS). An error to show, or null. */
+    fun pickFolder(kind: Int): String? {
+        if (kind < 0) return "The app doesn't know that kind of folder."
+        return try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(Intent.EXTRA_LOCAL_ONLY, true), PICK_FOLDER + kind)
+            null
+        } catch (e: ActivityNotFoundException) {
+            "This phone has no folder picker (Android's Files app is turned off)."
+        }
+    }
+
+    // the kind rides in the request code: Android may have closed the app while its picker was open
+    @Deprecated("Activity results without androidx.activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        val kind = Local.KINDS.getOrNull(requestCode - PICK_FOLDER) ?: return
+        val tree = data?.data?.takeIf { resultCode == RESULT_OK } ?: return
+        try { app.local.addFolder(kind, tree) } catch (e: Exception) { Log.w(App.TAG, "folder not added: ${e.message}") }
+    }
+
     private fun bars(show: Boolean) {
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.let {
@@ -367,6 +389,11 @@ class MainActivity : Activity() {
     private fun picture(path: String): WebResourceResponse? {
         val parts = path.split("/", limit = 3)  // <sid>/images/<rest>
         if (parts.size < 3 || parts[1] != "images" || parts[2].split("/").any { it == ".." }) return null
+        if (parts[0] == Local.SID) return try {
+            app.local.picture(parts[2])?.let { WebResourceResponse(contentResolver.getType(it) ?: "image/jpeg", null, contentResolver.openInputStream(it)) }
+        } catch (e: Exception) {
+            null  // taken away since the scan
+        }
         val f = app.store.image(parts[0], "/api/images/" + Uri.decode(parts[2]))
         if (!f.isFile) return null
         val type = URLConnection.guessContentTypeFromName(f.name) ?: "image/jpeg"
@@ -376,6 +403,7 @@ class MainActivity : Activity() {
     companion object {
         const val APP_ORIGIN = "https://appassets.androidplatform.net"
         const val OPEN = "open"
+        private const val PICK_FOLDER = 100
         /** How long a tap on the music notification waits for a page to open the player (finding the server). */
         private const val PLAYER_ASK_MS = 30_000L
     }

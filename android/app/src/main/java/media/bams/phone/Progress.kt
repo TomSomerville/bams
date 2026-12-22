@@ -7,7 +7,8 @@ import java.io.File
 
 /**
  * Where you stopped in a downloaded movie/episode, kept on the phone and sent to its server the next time it's
- * reached (`PUT /api/items/{id}/progress`), so Continue Watching there is right after watching offline.
+ * reached (`PUT /api/items/{id}/progress`), so Continue Watching there is right after watching offline. Local Files'
+ * places are kept here too, under "local" (Local.SID): no server has that id, so they never leave the phone.
  */
 class Progress(context: Context) {
     private val file = File(context.filesDir, "progress.json")
@@ -19,6 +20,13 @@ class Progress(context: Context) {
         val s = data.optJSONObject(sid) ?: JSONObject().also { data.put(sid, it) }
         s.put(item.toString(), JSONObject().put("position", position).put("duration", duration)
             .put("at", System.currentTimeMillis()).put("sent", false))
+        file.writeText(data.toString())
+    }
+
+    /** Forget the place in [item] (Local Files' "Mark as unwatched"). */
+    @Synchronized
+    fun forget(sid: String, item: Int) {
+        data.optJSONObject(sid)?.remove(item.toString())
         file.writeText(data.toString())
     }
 

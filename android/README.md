@@ -18,6 +18,10 @@ connection.
   button warns about this before downloading (`Caps.kt` tells the page what the phone decodes).
 - **Music** plays in a media session (`MusicService.kt`), so it carries on with the screen off and shows on the lock
   screen and on headphone/Bluetooth buttons.
+- **Local Files** (the folder icon in the offline pages, 0.2.16) plays your own videos and music from folders on the
+  phone or its SD card, with no server: pick any number of TV, Movies and Music folders with Android's folder picker.
+  They're only read. Shows, seasons and movies come from file and folder names, music from its tags; there are no
+  descriptions or online lookups. Your place, what's watched and which episode is next stay on the phone.
 - **Where you stopped** watching offline is kept and sent to the server the next time it's reached
   (`Progress.kt`).
 
@@ -30,6 +34,7 @@ connection.
 | `Servers.kt` | servers known by their `/api/hello` `id`, each with every address it was reached at (home LAN and away); tries them in turn |
 | `Store.kt` | the catalog (`downloads.json`): *roots* (what was asked for, with the server's manifest) and *files* (each original once, deleted when no root needs it) |
 | `DownloadService.kt` | foreground service: one file at a time, resumes with HTTP Range, Wi-Fi only (setting, on by default), pictures and subtitles too |
+| `Local.kt` | Local Files: the picked folders (read-only access), the scan (`local.json`: ids that survive a move), tags, and small pictures (a video's frame, a song's cover) in the app's storage; what a file *is* comes from its name in `web/src/phone/localNames.ts` + `local.ts` (`npm test` in `web/`) |
 | `Volumes.kt` | where downloads can go: the app's folder on the phone's storage or an SD card (no permission needed; Android deletes them with the app) |
 
 Server side: `GET /api/items/{id}/download` and `GET /api/playlists/{id}/download` (the manifest: items as the API

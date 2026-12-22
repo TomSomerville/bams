@@ -172,6 +172,29 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 app.onMain { activity.loadServer(s, base) }
                 null
             }
+            // Local Files (Local.kt): the person's own folders on the phone
+            "localLibrary" -> app.musicIo.execute {
+                val r = app.local.library().put("progress", app.progress.json().optJSONObject(Local.SID) ?: JSONObject())
+                app.onMain { done(r) }
+            }
+            "localScan" -> { app.local.scan(m.optBoolean("force")); done(null) }
+            "localAddFolder" -> {  // Android's folder picker; the page hears "local" once something was picked
+                val error = activity.pickFolder(Local.KINDS.indexOf(m.getString("kind")))
+                if (error == null) done(null) else fail(error)
+            }
+            "localRemoveFolder" -> { app.local.removeFolder(m.getInt("id")); done(null) }
+            "localWatched" -> later {
+                val ids = m.getJSONArray("ids")
+                for (i in 0 until ids.length()) {
+                    val id = ids.getInt(i)
+                    if (m.getBoolean("watched")) {
+                        val dur = app.local.file(id)?.optDouble("duration")?.takeIf { it > 0 } ?: 1.0
+                        app.progress.record(Local.SID, id, dur, dur)
+                    } else app.progress.forget(Local.SID, id)
+                }
+                app.emit("progress")
+                null
+            }
             "playVideo" -> {
                 val q = m.getJSONArray("queue")
                 val out = JSONArray()
@@ -179,6 +202,18 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                 for (i in 0 until q.length()) {
                     val v = q.getJSONObject(i)
                     val sid = v.getString("sid")
+                    if (sid == Local.SID) {
+                        val f = app.local.file(v.getInt("id"))
+                        if (f == null) { if (i < m.optInt("index")) index--; continue }
+                        val subs = f.optJSONArray("subs") ?: JSONArray()
+                        for (k in 0 until subs.length()) subs.getJSONObject(k).let { s ->
+                            val lang = s.str("tag")?.split('.')?.firstOrNull { it.length in 2..3 }
+                            s.put("language", lang).put("label", s.str("tag")?.ifEmpty { null } ?: "Subtitles")
+                                .put("forced", s.str("tag")?.contains("forced", true) == true)
+                        }
+                        out.put(JSONObject(v.toString()).put("uri", f.getString("uri")).put("subs", subs))
+                        continue
+                    }
                     val f = app.store.fileFor(sid, v.getInt("id"))
                     if (f == null) { if (i < m.optInt("index")) index--; continue }
                     val dir = app.store.dir(f)!!
@@ -207,6 +242,15 @@ class Bridge(private val activity: MainActivity, private val web: WebView, priva
                     for (i in 0 until ts.length()) {
                         val t = ts.getJSONObject(i)
                         val sid = t.getString("sid")
+                        if (sid == Local.SID) {
+                            val f = app.local.file(t.getInt("id"))
+                            if (f == null) { if (i < m.optInt("index")) index--; continue }
+                            val cover = t.str("poster")?.let { p ->
+                                art.getOrPut(p) { app.local.picture(p.removePrefix("/api/images/"))?.toString() }
+                            }
+                            out.put(JSONObject(t.toString()).put("uri", f.getString("uri")).put("artUri", cover))
+                            continue
+                        }
                         val f = app.store.file("$sid|${t.getInt("file")}")?.takeIf { it.state == "done" }
                         val path = f?.let { where(it) }
                         if (path == null || !path.exists()) { if (i < m.optInt("index")) index--; continue }

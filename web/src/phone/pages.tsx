@@ -4,7 +4,8 @@ import { app, appDownloads } from "../android";
 import { Backdrop, Poster } from "../components/Art";
 import Icon from "../components/Icon";
 import { fmtClock, fmtLength, fmtRuntime, fmtSize, holidayDayLabel, plural, releasedLabel, sxe, weekLabel } from "../format";
-import { musicCmd, playTracks, useLib, useMusicState } from "./App";
+import { musicCmd, playTracks, useLib, useMusicState, useSource } from "./App";
+import { halfway, LOCAL, localApi, playLabel, upNext, type LocalLibrary } from "./local";
 import { episodesOf, here, ik, musicHome, rootOf, shelves, songsOf, tracksOf, type Item, type Library, type Playlist, type RootKind, type RootRow, type Track } from "./lib";
 
 const base = import.meta.env.BASE_URL;
@@ -66,7 +67,7 @@ function RemoveButton({ root, small }: { root: RootRow; small?: boolean }) {
     : <button className="btn ghost" onClick={() => setAsking(true)}><Icon name="close" /> {busy ? "Stop download" : "Remove download"}</button>;
 }
 
-function Card({ it, square, round, sub }: { it: Item; square?: boolean; round?: boolean; sub?: string }) {
+export function Card({ it, square, round, sub }: { it: Item; square?: boolean; round?: boolean; sub?: string }) {
   const p = it.progress;
   const frac = p && !p.watched && p.duration ? p.position / p.duration : null;
   return (
@@ -209,7 +210,7 @@ function titleOf(lib: Library, r: RootRow): number {
   return r.id;
 }
 
-function Shelf({ title, to, children }: { title: string; to: string; children: React.ReactNode }) {
+export function Shelf({ title, to, children }: { title: string; to: string; children: React.ReactNode }) {
   return (
     <section className="phone-shelf">
       <div className="section-head"><h2 className="section-title">{title}</h2><Link to={to} className="row-more">See all</Link></div>
@@ -394,7 +395,7 @@ export function MusicPage() {
 }
 
 /** Play downloaded movies/episodes with the app's player: [list] in order, from [index]. */
-function playVideos(list: Item[], index: number, setErr: (e: string) => void) {
+export function playVideos(list: Item[], index: number, setErr: (e: string) => void) {
   app("playVideo", {
     queue: list.map((v) => ({
       sid: v.sid, id: v.id, title: v.kind === "episode" ? v.ancestors.find((a) => a.kind === "show")?.title ?? v.title : v.title,
@@ -407,10 +408,13 @@ function playVideos(list: Item[], index: number, setErr: (e: string) => void) {
 
 export function TitlePage() {
   const { sid = "", id } = useParams();
-  const { lib } = useLib();
+  const lib = useSource(sid);
   if (!lib) return <div className="page muted">Loading…</div>;
   const it = lib.items.get(ik(sid, Number(id)));
-  if (!it) return <div className="page"><h1>Not on this phone</h1><p className="muted">It was removed from your downloads.</p></div>;
+  if (!it) return (
+    <div className="page"><h1>Not on this phone</h1>
+      <p className="muted">{sid === LOCAL ? "Its files aren't in your Local Files folders any more." : "It was removed from your downloads."}</p></div>
+  );
   if (it.kind === "artist" || it.kind === "album") return <MusicTitle lib={lib} it={it} />;
   return <VideoTitle lib={lib} it={it} />;
 }
@@ -418,9 +422,13 @@ export function TitlePage() {
 function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
   const [err, setErr] = useState<string | null>(null);
   const eps = it.kind === "show" ? episodesOf(lib, it) : [];
+  // Local Files: Play goes on with the episode you're at, and a season or a title can be marked by hand
+  const local = it.sid === LOCAL ? (lib as LocalLibrary) : null;
+  const next = local && it.kind === "show" ? upNext(local, it) : null;
+  const mark = (list: Item[], watched: boolean) => localApi.setWatched(list.map((e) => e.id), watched).catch((e) => setErr(e.message));
   const seasons = [...new Set(eps.map((e) => e.season_number ?? 0))];
   const [season, setSeason] = useState<number | null>(null);
-  const shown = season ?? seasons[0] ?? null;
+  const shown = season ?? (local ? (next ?? eps.at(-1))?.season_number : null) ?? seasons[0] ?? null;
   const root = rootOf(lib, it.sid, "item", it.id);
   const resumeAt = it.kind === "movie" && it.progress && !it.progress.watched ? it.progress.position : 0;
   const ready = it.kind === "movie" && here(lib, it.sid, it.id);
@@ -449,7 +457,14 @@ function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
                 <Icon name="play" /> {resumeAt > 30 ? `Resume from ${fmtClock(resumeAt)}` : "Play"}
               </button>
             ) : <span className="muted">{file?.state === "missing" ? "Its storage isn't there (SD card out?)" : "Still downloading…"}</span>)}
-            {it.kind === "show" && eps.some((e) => here(lib, e.sid, e.id)) && (
+            {next && here(lib, next.sid, next.id) && (
+              <button className="btn primary" onClick={() => playEpisode(lib, eps, next, setErr)}>
+                <Icon name="play" /> {playLabel(next)} {sxe(next.season_number ?? 0, next.episode_number)}
+              </button>
+            )}
+            {local && it.kind === "show" && !next && <span className="muted">You've watched the last episode here.</span>}
+            {local && it.kind === "movie" && <WatchedButton list={[it]} mark={mark} />}
+            {!local && it.kind === "show" && eps.some((e) => here(lib, e.sid, e.id)) && (
               <button className="btn primary" onClick={() => {
                 const ready = eps.filter((e) => here(lib, e.sid, e.id));
                 const next = ready.findIndex((e) => !e.progress?.watched);
@@ -471,7 +486,8 @@ function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
               </button>
             ))}
           </div>
-          <SeasonRemove lib={lib} show={it} season={shown} />
+          {local ? <div className="season-bar"><WatchedButton season list={eps.filter((e) => (e.season_number ?? 0) === shown)} mark={mark} /></div>
+            : <SeasonRemove lib={lib} show={it} season={shown} />}
           <ol className="episodes">
             {eps.filter((e) => (e.season_number ?? 0) === shown).map((e, _i, list) => {
               const ok = here(lib, e.sid, e.id);
@@ -482,7 +498,7 @@ function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
               return (
                 <li key={e.id}>
                   <div className={`episode ${p?.watched ? "seen" : ""}`} role="button" tabIndex={0}
-                    onClick={() => ok && playVideos(ready, ready.indexOf(e), setErr)}>
+                    onClick={() => ok && (local ? playEpisode(lib, eps, e, setErr) : playVideos(ready, ready.indexOf(e), setErr))}>
                     <span className="ep-num">{e.episode_number ?? "·"}</span>
                     <div className="ep-thumb">
                       {e.still ? <img className="ep-img" src={e.still} alt="" loading="lazy" />
@@ -492,7 +508,8 @@ function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
                     </div>
                     <div className="ep-text">
                       <div className="ep-title">{e.title} <span className="muted">· {sxe(e.season_number ?? 0, e.episode_number)}</span></div>
-                      {!ok && <p className="muted">Still downloading…</p>}
+                      {!ok && <p className="muted">{local ? "Its storage isn't there (SD card out?)" : "Still downloading…"}</p>}
+                      {local && e.id === next?.id && <p className="muted">{halfway(e) ? `Stopped at ${fmtClock(p?.position)}` : "Up next"}</p>}
                       {ok && e.overview && <p>{e.overview}</p>}
                     </div>
                     {own && <span onClick={(ev) => ev.stopPropagation()}><RemoveButton small root={own} /></span>}
@@ -504,6 +521,25 @@ function VideoTitle({ lib, it }: { lib: Library; it: Item }) {
         </section>
       )}
     </div>
+  );
+}
+
+/** Play a local episode and on through the rest of the show, across seasons. */
+export function playEpisode(lib: Library, eps: Item[], e: Item, setErr: (e: string) => void) {
+  const ready = eps.filter((x) => here(lib, x.sid, x.id));
+  const at = ready.indexOf(e);
+  // a stretch of a long show: the whole of it could be more than Android passes to the player
+  const from = Math.max(0, at - 20);
+  playVideos(ready.slice(from, at + 100), at - from, setErr);
+}
+
+/** Local Files: mark a movie or a season as watched, or not. */
+function WatchedButton({ list, season, mark }: { list: Item[]; season?: boolean; mark: (l: Item[], watched: boolean) => void }) {
+  const all = list.length > 0 && list.every((i) => i.progress?.watched);
+  return (
+    <button className={`btn ghost ${season ? "small" : ""}`} onClick={() => mark(list, !all)}>
+      <Icon name="check" /> {all ? "Mark as unwatched" : season ? "Mark season as watched" : "Mark as watched"}
+    </button>
   );
 }
 
@@ -570,7 +606,7 @@ function Tracks({ lib, tracks, showAlbum, numbered, onPlay }: {
           <Fragment key={`${t.id}-${i}`}>
             <li className="track-row">
               <button className={`track ${on ? "on" : ""} ${ok ? "" : "gone"}`} disabled={!ok}
-                title={ok ? undefined : "Still downloading"}
+                title={ok ? undefined : t.sid === LOCAL ? "Its storage isn't there" : "Still downloading"}
                 onClick={() => (on ? musicCmd("toggle") : onPlay(ready.indexOf(t)))}>
                 <span className="track-num"><span className="num">{numbered ? i + 1 : t.track_number ?? "·"}</span></span>
                 <span className="track-text">

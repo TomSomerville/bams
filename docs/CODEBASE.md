@@ -86,6 +86,7 @@ bams/
 ├── web/                       ── React 19 + Vite + TypeScript UI ──────────────────────────
 │   ├── index.html · vite.config.ts (port 5173, /api proxy → :8484, polling watcher) · tsconfig.json
 │   ├── phone/index.html · vite.app.config.ts   The Android app's own pages: `npm run build:app` → dist-app (git-ignored), bundled into the APK
+│   ├── test/localNames.test.mjs  `npm test`: Local Files' names, grouping and next episode (node --test)
 │   ├── public/                favicon.png, brand/ (logo cut-outs used by the sidebar)
 │   └── src/
 │       ├── main.tsx           Mount: BrowserRouter > AuthProvider > SettingsProvider > MusicProvider > App; font import; "start in theatre mode" redirect (`bams.startTheatre`, not with `?web`)
@@ -106,6 +107,9 @@ bams/
 │       ├── quality.ts         The quality line under a playing song ("FLAC · 24-bit / 96 kHz", "MP3 · 320 kbps", "ALAC … → AAC 256 kbps"): fileQuality(), qualityLine(playback, converted); SHARED with the TV app and the phone pages (no React)
 │       ├── android.ts         The Android app's bridge (`window.bamsAndroid`, WebMessageListener) and the iPad app's (`window.bamsApp`, same messages; `iosHas(feature)`): inApp, appPlatform, appDevice ("phone"/"iPad"), appDownloads (Android only), appAtLeast, appPlaysMusic / appVideoFullscreen (Android: version gates; iPad: features), app(type, args), appApi (info, download, status, remove, location, Wi-Fi only, open Downloads/Servers), DOWNLOADS_CHANGED, unplayableAudio(); SHARED with the phone pages (no React)
 │       ├── phone/             The Android app's own pages (offline, bundled in the APK; HashRouter): lib.ts (catalog + manifests → one library per server, pictures as /dl/<sid>/images/…), App.tsx (shell, online/offline banner, music bar from the app's player; loadLibrary: manifests one by one in pieces, only changed ones), pages.tsx (Downloads, Movies, TV Shows, Music (+ Shuffle All: every downloaded song), title/album/artist/playlist pages, Servers, start screen)
+│       │   ├── LocalPage.tsx  Local Files (0.2.16): tabs Home / Shows / Movies / Music / Folders (`?tab=`), folder picking, rescan
+│       │   ├── local.ts       the app's scan → a library like a server's (server id `local`), continueWatching, upNext, localApi (bridge calls)
+│       │   └── localNames.ts  what a file is from its name and folders (episodeName, movieName, isExtra, mainArtist); no regex lookbehind
 │       ├── styles.css         Whole theme: palette tokens (from the logo), layout, every component
 │       ├── components/
 │       │   ├── Sidebar.tsx    Logo, Home, the watch list (`/watchlist`, the user's name for it), this server's libraries under its name (`/api/hello`, reloaded on `bams:server-name`) in the admin's order (admins drag to reorder), each other server's shown libraries under its name (`RemoteLibraries`: anyone drags; order kept in this browser), Downloads (Android app only), Settings
@@ -205,7 +209,7 @@ bams/
 │   └── app/src/main/java/media/bams/phone/
 │       ├── MainActivity.kt    WebView: the server's page or the app's own (WebViewAssetLoader /app/, /dl/ pictures); finds a server at start, falls back to Downloads when its page fails; full-screen video (the web player's, bridge `videoFullscreen`, 0.2.2: bars hidden, landscape); `open=player` (the music notification, 0.2.14): keeps the page, holds the request for `takePlayer`, Back (out of full screen first), insets
 │       ├── Updater.kt         the app updates itself: newest BAMS-Android-<v>.apk in the GitHub releases, checked against GitHub's digest, PackageInstaller; asked once a day; Downloads has a button (phone/pages.tsx AppUpdate)
-│       ├── Bridge.kt          window.bamsAndroid (origin rules: the app's servers + its own pages): download/status/remove/info/settings; own pages only: library, servers, playVideo, music
+│       ├── Bridge.kt          window.bamsAndroid (origin rules: the app's servers + its own pages): download/status/remove/info/settings; own pages only: library, servers, playVideo, music, Local Files (localLibrary, localScan, localAddFolder, localRemoveFolder, localWatched)
 │       ├── Servers.kt         servers by `/api/hello` id, each with every address (home/away), reach() tries them; cookie sign-in shared between addresses
 │       ├── Store.kt           downloads catalog: roots (what was asked for + manifest) and files (each once, ref-counted), status, library() (roots with a manifest `stamp`, not the manifests); location / Wi-Fi only settings; targets() (many files' paths, storages asked once); summary() (what the app needs of a manifest, streamed with JsonReader), manifestPiece() (the pages fetch manifests in pieces); add() again = Update (drops files no longer listed)
 │       ├── DownloadService.kt foreground service: one file at a time, HTTP Range resume, Wi-Fi only wait, pictures + subtitles, notification
@@ -213,6 +217,7 @@ bams/
 │       ├── MusicService.kt · Music.kt  the app's one music player (Media3 session: screen off, lock screen): downloaded tracks (`play`) and music streamed from a server's page (`stream`); the pages' controller for it
 │       ├── Streams.kt         streamed tracks by queue key; Streams.Player (ForwardingPlayer): converted tracks seek by starting over (`?t=`), report time/length, not "live"; fallback to the conversion; SEEK session command; shuffle plays the current song first (shuffleFromCurrent)
 │       ├── Progress.kt        where you stopped offline, sent to the server when reached
+│       ├── Local.kt           Local Files: picked folders (Android's picker, read-only), scan, `local.json` (ids that survive a move), lengths/tags, pictures in the app's storage (`/dl/local/images/…`)
 │       └── Volumes.kt · Caps.kt · Http.kt · App.kt   storage volumes (phone / SD card), decoders, HTTP with cookie/bearer, singletons + events
 ├── ios/                      ── iPad app (iPadOS 15+, TrollStore): the server's web UI, no downloads (ios/README.md, docs/IOS-PLAN.md) ──
 │   ├── project.yml            XcodeGen project (made in CI, no .xcodeproj in git): bundle `media.bams.ios`, `MARKETING_VERSION` = the app's version, iPad only; BAMS/app = web/dist-app (copied in CI, git-ignored)
@@ -890,6 +895,7 @@ Errors: `library.LibraryError` → 400 `{detail}`; the UI shows `detail` verbati
 | Android app: what's downloaded / how | server `_manifest`, `item_download`, `download_file` in `app.py`; app `Store.kt`, `DownloadService.kt`, `Bridge.kt`; web `components/Download.tsx`, `android.ts` |
 | Android app: streamed music (lock screen) | web `music.tsx` `AppMusicProvider` (gate `android.appPlaysMusic`); app `Music.stream`, `Streams.kt`, bridge `musicStream` |
 | Android app: offline pages, offline playback | `web/src/phone/` (rebuild `npm run build:app`, then the APK); `PlayerActivity.kt`, `MusicService.kt`, `Music.kt` |
+| Android app: Local Files | names → show/movie: `web/src/phone/localNames.ts` (+ `web/test/localNames.test.mjs`, `cd web && npm test`); library, next episode: `local.ts`; page: `LocalPage.tsx`; folders, scan, tags, file types: `Local.kt`; playing: `Bridge.kt` `playVideo`/`musicPlay` with sid `local`, `PlayerActivity.kt` / `Music.kt` `uri` items |
 | Build / install the Android phone app | `android/README.md` (source the Android `env.sh`, `./gradlew assembleDebug`) |
 | Gapless timing / music player behaviour | `web/src/music.tsx` (`PRELOAD_BEFORE`, `ARM_BEFORE`, `advance`, `tick`) |
 | Converted-music formats | `stream.MUSIC_OUTPUTS`, `stream.audio_cmd`; setting in `app.put_music_output` |

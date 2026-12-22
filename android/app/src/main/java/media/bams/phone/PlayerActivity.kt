@@ -20,12 +20,14 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -34,7 +36,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Plays downloaded movies and episodes from the phone's storage, with ExoPlayer: the original file as it is (Android's
+ * Plays downloaded movies and episodes, and Local Files' videos, from the phone's storage, with ExoPlayer: the original file as it is (Android's
  * own decoders; a sound track the phone can't decode is passed over for one it can). Subtitles downloaded with the
  * file are offered too. Where you stop is kept (Progress) and sent to the server later. Episodes play on into the
  * next downloaded one.
@@ -96,6 +98,12 @@ class PlayerActivity : Activity() {
                 }
             }
 
+            // Local Files' own videos can have any sound: say why it's silent (downloads warn before downloading)
+            override fun onTracksChanged(tracks: Tracks) {
+                if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO))
+                    Toast.makeText(this@PlayerActivity, "This phone can't play this video's sound format.", Toast.LENGTH_LONG).show()
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 title.visibility = View.VISIBLE
                 title.text = "Can't play this on this phone: ${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')}"
@@ -121,16 +129,20 @@ class PlayerActivity : Activity() {
 
     private fun item(q: JSONObject): MediaItem {
         val subs = q.optJSONArray("subs") ?: JSONArray()
-        val configs = (0 until subs.length()).map { subs.getJSONObject(it) }.filter { File(it.getString("path")).exists() }.map { s ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(File(s.getString("path"))))
-                .setMimeType(MimeTypes.TEXT_VTT)
+        val configs = (0 until subs.length()).map { subs.getJSONObject(it) }.filter { !it.isNull("uri") || File(it.getString("path")).exists() }.map { s ->
+            MediaItem.SubtitleConfiguration.Builder(s.str("uri")?.let { Uri.parse(it) } ?: Uri.fromFile(File(s.getString("path"))))
+                .setMimeType(when (s.str("ext")) {
+                    "srt" -> MimeTypes.APPLICATION_SUBRIP
+                    "ass", "ssa" -> MimeTypes.TEXT_SSA
+                    else -> MimeTypes.TEXT_VTT
+                })
                 .setLanguage(s.str("language"))
                 .setLabel(s.str("label"))
                 .setSelectionFlags(if (s.optBoolean("forced")) C.SELECTION_FLAG_FORCED else 0)
                 .build()
         }
         return MediaItem.Builder()
-            .setUri(Uri.fromFile(File(q.getString("path"))))
+            .setUri(q.str("uri")?.let { Uri.parse(it) } ?: Uri.fromFile(File(q.getString("path"))))
             .setMediaId("${q.getString("sid")}|${q.getInt("id")}")
             .setSubtitleConfigurations(configs)
             .build()
@@ -184,6 +196,13 @@ class PlayerActivity : Activity() {
         title.visibility = if (isInPictureInPictureMode) View.GONE else title.visibility
     }
 
+    // the page coming back shows the new place at once (onStop can come seconds after Back)
+    override fun onPause() {
+        save()
+        app.emit("progress")
+        super.onPause()
+    }
+
     override fun onStop() {
         save()
         if (!isInPictureInPictureMode) player.pause()
@@ -202,7 +221,7 @@ class PlayerActivity : Activity() {
         const val QUEUE = "queue"
         const val INDEX = "index"
 
-        /** Play [queue] (each: sid, id, title, sub, path, subs[{path,label,language,forced}], position, duration). */
+        /** Play [queue] (each: sid, id, title, sub, path or uri, subs[{path or uri + ext,label,language,forced}], position, duration). */
         fun start(context: Context, queue: JSONArray, index: Int) {
             context.startActivity(Intent(context, PlayerActivity::class.java)
                 .putExtra(QUEUE, queue.toString()).putExtra(INDEX, index))

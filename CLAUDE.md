@@ -508,4 +508,10 @@ server\.venv\Scripts\python deploy\build.py all               # dist\BAMS-Setup-
   every path. Scans restore them (`matcher.restore_images`, `music._drop_lost_art`); music test rows with a made-up
   `poster` path lose it at the next `fill_artwork` (the file isn't there), so write a real file when a test needs the
   poster to stay. `poster_src` may hold `lost` (a download to fetch again) or `from: null`.
+- **No regex lookbehind (`(?<=`, `(?<!`) in the phone pages or anything they share** (0.2.16): the iPad app loads the
+  same bundle, and iPadOS 15's WebKit refuses the whole script over one. `web/test/localNames.test.mjs` checks
+  `localNames.ts` (`cd web && npm test`).
+- **Local Files is the server id `local`** (`Local.SID`, `phone/local.ts` `LOCAL`): code that goes over servers or sends
+  progress must not expect it to have an address. Its files are `content://` addresses read through Android's folder
+  permission, not paths, and read-only. File ids in `local.json` are never reused: progress is stored by them.
 - **Commit/push only when the user asks.** Repo: github.com/TomSomerville/bams (private).

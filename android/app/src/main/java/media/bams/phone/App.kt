@@ -18,6 +18,8 @@ class App : Application() {
         private set
     lateinit var progress: Progress
         private set
+    lateinit var local: Local
+        private set
 
     /** page events: (name, data) */
     val listeners = CopyOnWriteArrayList<(String, Any?) -> Unit>()
@@ -35,6 +37,7 @@ class App : Application() {
         servers = Servers(this)
         store = Store(this)
         progress = Progress(this)
+        local = Local(this) { emit("local") }
     }
 
     /** Tell every open page (bridge event `name`), on the main thread. */

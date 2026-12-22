@@ -195,6 +195,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 | 11-05 | **iPad app** (iPadOS 15+, made for the owner's iPad Air 2 on 15.8.8) = the Android app's shape: the server's web UI in a WKWebView, the app's own pages when no server answers, music in Apple's player (lock screen). **No downloads** on the iPad. Installed with **TrollStore**, built by **GitHub Actions** (no Mac), updates itself from the GitHub releases through TrollStore | Owner: "same features as the Android app", no Mac, no Apple developer account; then "We will just not support downloads on ipad" (Apple's player can't play most originals: MKV, DTS, TrueHD). TrollStore installs are permanent (no 7-day re-signing) on iPadOS 15.8.x |
 | 11-30 | **Songs Apple's player can't play are converted as whole files** for it (`/api/files/{id}/audio?whole=1`, kept in `cache/audio`, 1 GB, oldest out first) and served with Range | Apple's player refuses a stream with no length (CoreMedia -12939 on the live conversion), so the lock screen and next song can't work with it. Converting a song takes seconds |
 | 11-30 | The page knows what the iPad app can do by **`bamsApp.features`** ("music", "fullscreen"), not by version numbers | Android's gates read a version from the user agent; naming features keeps the two apps' versions independent |
+| 12-22 | **Local Files in the Android app use only what's on the phone**: names from the files and folders, music tags, a frame of the video or the song's own cover; no descriptions or online lookups. **Progress stays on the phone** (never sent to a server), and there can be **several folders of each kind**. Folders are picked with Android's own picker and only read | Owner's answers: "From the phone only", "On this phone only", "Several of each"; "descriptions and other data do not need to be pulled" |
 | 10-19 | **No personal or machine-specific content in git** ([SECURITY-PRACTICES.md](SECURITY-PRACTICES.md)): the owner's machine details live in git-ignored `CLAUDE.local.md`; skills and `launch.json` are local only; `tools/privacy_check.py` runs as the pre-commit hook; commits use the GitHub no-reply email; history rewritten once to remove what had been committed | Owner's request, so the repo can be public |
 
 ## 4. Built so far
@@ -395,7 +396,7 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
 - Everywhere (TVs too): media tickets are renewed when a picture or the player fails or the page comes back from a
   sleep (tickets die with a server restart).
 
-### Android phone app (`android/`, 0.2.2, release 0.18.4)
+### Android phone app (`android/`, 0.2.16, on release 0.29.2)
 - Android 8+ (tested: Android 16 emulator, owner's Galaxy A17 5G). Online: the server's web UI in a WebView with
   Download buttons (movie, episode, season, show, song, album, artist, playlist), a Downloads menu item and Settings →
   This phone (phone storage / SD card, Wi-Fi only, space used, servers and addresses). Offline: its own pages (`web/src/phone/`,
@@ -405,6 +406,9 @@ working title on 2026-10-07). Owner: Tom Somerville. A friend contributed requir
   file once (shared by downloads, deleted with the last one). Video plays in ExoPlayer (resume, next episode,
   subtitles, picture-in-picture), music in a Media3 session (screen off, lock screen); where you stopped is sent to
   the server when it's reached. Build: `android/README.md`.
+- Local Files (0.2.16): the folder icon in the offline pages, between Music and Servers. The phone's own TV, movie and
+  music folders (any number, phone or SD card), no server needed: Continue Watching, shows by season with the next
+  episode, movies that resume, music in the app's player.
 
 ### iPad app (`ios/`, 0.3.1, release 0.28.0)
 - iPadOS 15+ (tested: the owner's iPad Air 2 on 15.8.8, installed with TrollStore). Online: the server's web UI in a
@@ -499,6 +503,27 @@ agents did. Keep entries short; link to files instead of repeating them. Templat
 - **Verified:** tests run, manual checks (what was actually observed).
 - **Left open:** follow-ups, known gaps, or "none".
 ```
+
+### 2026-12-22: Local Files: the phone's own videos and music (Android 0.2.16, on the v0.29.2 release)
+- **What / why:** owner: offline, a folder icon between Music and Servers opening "Local Files": pick TV, movie and
+  music folders on the phone, see them by show / movie / artist, play them, "keeping track of where I am and what
+  episode is next". No descriptions or lookups.
+- **How:** `Local.kt` keeps the picked folders (Android's folder picker, lasting read-only access), scans them and
+  reads lengths, tags, a video frame and covers. The pages turn that into the same library shape as a server's
+  downloads under the server id `local` (`local.ts`), so the title pages, cards and music player are shared. What a
+  video is comes from its name and folders (`localNames.ts`). A file keeps its id, so its place, when it's moved within
+  its folders (same kind, name and size). Progress is in the app's `progress.json` under `local`, which no server
+  has, so it's never sent. `.srt`/`.ass`/`.vtt` files next to a video show as its subtitles. A song the phone can't
+  play is skipped. The player now also saves its place when it's paused, not only when it's closed.
+- **Files:** new `android/…/Local.kt`, `web/src/phone/{LocalPage.tsx,local.ts,localNames.ts}`,
+  `web/test/localNames.test.mjs` (`npm test` in `web/`); changed `android/…/{App,Bridge,MainActivity,Music,PlayerActivity,Progress}.kt`,
+  `web/src/phone/{App,pages}.tsx`, `web/src/styles.css`.
+- **Verified:** 5 web name/next-episode tests, `tsc`. Android 16 emulator with generated media: all three pickers,
+  removing a folder, grouping (loose files too), resume, the next episode by itself, Continue Watching after a restart,
+  moved files keeping their place, a missing folder reported, music with covers, a broken song skipped, `.srt`
+  subtitles. The owner tried the release APK and approved it.
+- **Left open:** not tried by us: an SD card, the mark-as-watched buttons, resuming a movie, the message for sound the
+  phone can't play. WMA and AIFF music isn't listed (ExoPlayer can't read it).
 
 ### 2026-12-19: Fire TV: the app keeps its own log (Fire TV 0.19.3, not released)
 - **What / why:** owner, on the freeze below: no button works then, so nothing that needs a key (Settings → About)

@@ -1034,3 +1034,8 @@ button.song-card { background: none; border: 0; padding: 0; color: inherit; font
   padding: 10px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); }
 .episode-orders li.on { background: rgba(255, 255, 255, 0.1); }
 .episode-orders li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* the Android app's Local Files: Continue Watching cards play from this phone (phone/LocalPage.tsx) */
+.local-frame { width: 100%; padding: 0; border: 0; cursor: pointer; }
+.local-play { position: absolute; left: 10px; bottom: 12px; z-index: 1; }
+@media (max-width: 720px) { .local-tabs { flex-wrap: nowrap; gap: 0; } .local-tabs button { padding: 7px 11px; } }
+.settings-card > .muted + .phone-list { margin-top: 12px; }
